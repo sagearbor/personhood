@@ -1,7 +1,10 @@
 package credential
 
 import (
+	"context"
 	"crypto/ed25519"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -234,5 +237,64 @@ func TestIssuer_Issue_DeterministicSignatureForFixedSeed(t *testing.T) {
 	}
 	if c1.Proof.ProofValue != c2.Proof.ProofValue {
 		t.Errorf("non-deterministic signatures:\n c1 = %s\n c2 = %s", c1.Proof.ProofValue, c2.Proof.ProofValue)
+	}
+}
+
+// The holder ML-DSA-44 key commitment is part of the signed subject: it
+// appears under credentialSubject, verifies, and changing or removing it
+// breaks the issuer's signature. Without the option it is absent from the
+// JSON entirely, so existing credentials canonicalize as before.
+func TestIssuer_Issue_HolderMLDSA44KeyCommitment(t *testing.T) {
+	t.Parallel()
+	pub, priv := deterministicKey(t, 0x5a)
+	issuer := NewIssuer("did:web:issuer.example", "key-1", priv, "")
+	v := NewVerifier(MapResolver{"did:web:issuer.example": pub})
+	issuedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	anchor := "phone-liveness"
+	digest := strings.Repeat("ab", 32)
+
+	cred, err := issuer.Issue("did:key:z6Mkholder", sampleMethods(t, issuedAt), &anchor, nil,
+		issuedAt, issuedAt.Add(24*time.Hour), nil, WithHolderMLDSA44KeySHA256(digest))
+	if err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	if cred.CredentialSubject.HolderMLDSA44KeySHA256 != digest {
+		t.Fatalf("holderMlDsa44KeySha256 = %q, want %q", cred.CredentialSubject.HolderMLDSA44KeySHA256, digest)
+	}
+	raw, err := json.Marshal(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"holderMlDsa44KeySha256":"`+digest+`"`) {
+		t.Fatalf("credential JSON lacks credentialSubject.holderMlDsa44KeySha256: %s", raw)
+	}
+	if err := v.Verify(context.Background(), cred); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	for name, h := range map[string]string{"changed": strings.Repeat("cd", 32), "removed": ""} {
+		tampered := cred
+		tampered.CredentialSubject.HolderMLDSA44KeySHA256 = h
+		if err := v.Verify(context.Background(), tampered); !errors.Is(err, ErrSignatureInvalid) {
+			t.Errorf("%s commitment: err = %v, want ErrSignatureInvalid", name, err)
+		}
+	}
+
+	plain, err := issuer.Issue("did:key:z6Mkholder", sampleMethods(t, issuedAt), &anchor, nil,
+		issuedAt, issuedAt.Add(24*time.Hour), nil, WithHolderMLDSA44KeySHA256(""))
+	if err != nil {
+		t.Fatalf("Issue without key: %v", err)
+	}
+	raw, _ = json.Marshal(plain)
+	if strings.Contains(string(raw), "holderMlDsa44KeySha256") {
+		t.Fatalf("empty commitment must be omitted: %s", raw)
+	}
+	// An empty option is the same credential as no option at all.
+	none, err := issuer.Issue("did:key:z6Mkholder", sampleMethods(t, issuedAt), &anchor, nil,
+		issuedAt, issuedAt.Add(24*time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.Proof.ProofValue != plain.Proof.ProofValue {
+		t.Error("an empty holder ML-DSA-44 commitment changed the signature")
 	}
 }

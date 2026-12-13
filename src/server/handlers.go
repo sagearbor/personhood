@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/sagearbor/personhood/pkg/types"
 	"github.com/sagearbor/personhood/src/credential"
+	"github.com/sagearbor/personhood/src/credential/pq"
 	appattestmethod "github.com/sagearbor/personhood/src/methods/app-attest-device"
 	fuzzyextractorselfie "github.com/sagearbor/personhood/src/methods/fuzzy-extractor-selfie"
 	ipasnmethod "github.com/sagearbor/personhood/src/methods/ip-asn-reputation"
@@ -31,15 +32,21 @@ import (
 // holder DID derivation so the same key always maps to the same DID. user
 // agent / platform / etc. flow through to methods that care.
 //
+// holder_mldsa44_public_key_b64, when supplied, is the holder's raw
+// ML-DSA-44 (FIPS 204) public key, standard base64. It is accepted only
+// together with holder_public_key_b64; the session must then prove
+// possession of both keys at issuance (see holderpop.go).
+//
 // invite_code is required only when the server was configured with
 // Config.EnrollmentInviteCode (env ENROLLMENT_INVITE_CODE); clients discover
 // whether they must ask the user for one from GET /v1/config.
 type startEnrollmentRequest struct {
-	HolderPublicKeyB64 string `json:"holder_public_key_b64,omitempty"`
-	UserAgent          string `json:"user_agent,omitempty"`
-	Platform           string `json:"platform,omitempty"`
-	CountryCode        string `json:"country_code,omitempty"`
-	InviteCode         string `json:"invite_code,omitempty"`
+	HolderPublicKeyB64        string `json:"holder_public_key_b64,omitempty"`
+	HolderMLDSA44PublicKeyB64 string `json:"holder_mldsa44_public_key_b64,omitempty"`
+	UserAgent                 string `json:"user_agent,omitempty"`
+	Platform                  string `json:"platform,omitempty"`
+	CountryCode               string `json:"country_code,omitempty"`
+	InviteCode                string `json:"invite_code,omitempty"`
 }
 
 // startEnrollmentResponse is returned by POST /enrollment/start.
@@ -51,7 +58,9 @@ type startEnrollmentResponse struct {
 	AvailableMethods []methodSummary `json:"available_methods"`
 	// HolderProofMessage is set when the request declared a holder key: the
 	// exact UTF-8 string the client signs with that key and sends back as
-	// holder_proof_b64 at issuance (see holderpop.go).
+	// holder_proof_b64 at issuance (see holderpop.go). When the request also
+	// declared an ML-DSA-44 key, the client signs the same bytes with that
+	// key too and sends holder_pq_proof_b64.
 	HolderProofMessage string `json:"holder_proof_message,omitempty"`
 }
 
@@ -131,6 +140,10 @@ type serverConfigResponse struct {
 	// from sessions that declared a holder key (REQUIRE_HOLDER_POP).
 	HolderPoPRequired bool `json:"holder_pop_required"`
 
+	// HolderPQRequired reports whether /enrollment/start refuses a holder
+	// key without an ML-DSA-44 holder key (REQUIRE_HOLDER_PQ).
+	HolderPQRequired bool `json:"holder_pq_required"`
+
 	// HolderRevocation reports whether equivocation proofs and holder bans
 	// are on (HOLDER_REVOCATION_ENABLED).
 	HolderRevocation bool `json:"holder_revocation"`
@@ -158,8 +171,14 @@ type issueCredentialRequest struct {
 	// HolderProofB64 is an Ed25519 signature, by the session's holder key,
 	// over the session's holder_proof_message. Required when the server
 	// runs with RequireHolderPoP and the session declared a holder key;
-	// verified whenever present.
+	// verified whenever present. Always required when the session declared
+	// an ML-DSA-44 holder key.
 	HolderProofB64 string `json:"holder_proof_b64,omitempty"`
+	// HolderPQProofB64 is an ML-DSA-44 signature (FIPS 204, empty context
+	// string), by the session's ML-DSA-44 holder key, over the same
+	// holder_proof_message bytes. Required when the session declared an
+	// ML-DSA-44 key; ignored otherwise.
+	HolderPQProofB64 string `json:"holder_pq_proof_b64,omitempty"`
 }
 
 type issueCredentialResponse struct {
@@ -188,6 +207,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 		SMSDelivery:             s.smsDelivery,
 		IdentifierDedup:         s.identifierKeys != nil,
 		HolderPoPRequired:       s.cfg.RequireHolderPoP,
+		HolderPQRequired:        s.cfg.RequireHolderPQ,
 		HolderRevocation:        s.holders != nil,
 		InPersonVouch:           s.inPerson != nil,
 		NoFalseLockout:          s.lockout != nil,
@@ -224,8 +244,13 @@ func (s *Server) handleStartEnrollment(w http.ResponseWriter, r *http.Request) {
 		}
 		holderPub = raw
 	}
+	holderPQ, apiErr := s.parseHolderPQKey(holderPub, req.HolderMLDSA44PublicKeyB64)
+	if apiErr != nil {
+		writeError(w, http.StatusBadRequest, apiErr.code, apiErr.message)
+		return
+	}
 
-	view, err := s.sessions.Create(holderPub, s.nowFunc())
+	view, err := s.sessions.Create(holderPub, holderPQ, s.nowFunc())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session_create_failed", err.Error())
 		return
@@ -555,7 +580,7 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 			"complete at least one method ceremony before requesting issuance")
 		return
 	}
-	if err := s.checkHolderPoP(view, req.HolderProofB64); err != nil {
+	if err := s.checkHolderPoP(view, req.HolderProofB64, req.HolderPQProofB64); err != nil {
 		writeError(w, http.StatusForbidden, err.code, err.message)
 		return
 	}
@@ -644,7 +669,11 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "status_slot_failed", err.Error())
 		return
 	}
-	cred, err := s.issuer.Issue(view.HolderDID, view.VerifiedMethods, view.AnchorMethodID, nullifierBinding, issuedAt, expiresAt, &statusIndex)
+	var issueOpts []credential.IssueOption
+	if len(view.HolderMLDSA44PublicKey) > 0 {
+		issueOpts = append(issueOpts, credential.WithHolderMLDSA44KeySHA256(pq.HolderMLDSA44KeySHA256(view.HolderMLDSA44PublicKey)))
+	}
+	cred, err := s.issuer.Issue(view.HolderDID, view.VerifiedMethods, view.AnchorMethodID, nullifierBinding, issuedAt, expiresAt, &statusIndex, issueOpts...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "issue_failed", err.Error())
 		return

@@ -96,6 +96,19 @@ func NewIssuer(did types.DID, keyFragment string, priv ed25519.PrivateKey, statu
 	}
 }
 
+// IssueOption sets an optional credential-subject field before the
+// credential is validated and signed, so the field is covered by the
+// issuer's signature.
+type IssueOption func(*types.CredentialSubject)
+
+// WithHolderMLDSA44KeySHA256 commits the credential to the holder's
+// ML-DSA-44 public key: keySHA256Hex is the lowercase hex SHA-256 of the raw
+// public key (credentialSubject.holderMlDsa44KeySha256). An empty value
+// leaves the field out.
+func WithHolderMLDSA44KeySHA256(keySHA256Hex string) IssueOption {
+	return func(cs *types.CredentialSubject) { cs.HolderMLDSA44KeySHA256 = keySHA256Hex }
+}
+
 // Issue assembles, signs, and returns a PersonhoodCredential.
 //
 // The returned credential is fully populated:
@@ -106,6 +119,7 @@ func NewIssuer(did types.DID, keyFragment string, priv ed25519.PrivateKey, statu
 //     issuer has a non-empty StatusListCredentialURL
 //   - Proof attached with an Ed25519 signature over the canonicalized
 //     credential, plus Proof.PQProof when PQ is set
+//   - any optional subject fields the opts set (see IssueOption)
 //
 // Issue runs cred.Validate() before signing; a structurally-invalid credential
 // is rejected with the underlying validation error.
@@ -117,6 +131,7 @@ func (i *Issuer) Issue(
 	issuedAt time.Time,
 	expiresAt time.Time,
 	statusListIndex *int,
+	opts ...IssueOption,
 ) (types.PersonhoodCredential, error) {
 	if i == nil {
 		return types.PersonhoodCredential{}, errors.New("issuer: nil receiver")
@@ -154,6 +169,12 @@ func (i *Issuer) Issue(
 			AnchorMethodID:   anchorMethodID,
 			NullifierBinding: nullifierBinding,
 		},
+	}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cred.CredentialSubject)
+		}
 	}
 
 	if statusListIndex != nil && i.StatusListCredentialURL != "" {

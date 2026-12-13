@@ -233,6 +233,21 @@ func TestPersonhoodCredentialValidate(t *testing.T) {
 		}
 	})
 
+	t.Run("holderMlDsa44KeySha256 shape", func(t *testing.T) {
+		ok := good
+		ok.CredentialSubject.HolderMLDSA44KeySHA256 = strings.Repeat("0a", 32)
+		if err := ok.Validate(); err != nil {
+			t.Fatalf("64 lowercase hex rejected: %v", err)
+		}
+		for _, h := range []string{strings.Repeat("0A", 32), strings.Repeat("0a", 31), strings.Repeat("zz", 32)} {
+			bad := good
+			bad.CredentialSubject.HolderMLDSA44KeySHA256 = h
+			if err := bad.Validate(); err == nil {
+				t.Errorf("holderMlDsa44KeySha256 %q accepted", h)
+			}
+		}
+	})
+
 	t.Run("missing issuer", func(t *testing.T) {
 		bad := good
 		bad.Issuer = ""

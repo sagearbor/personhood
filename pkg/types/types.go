@@ -176,6 +176,16 @@ type CredentialSubject struct {
 	// privacy-preserving nullifier derivation. Required for OpenLine
 	// integrations; ignored by integrators that do not need nullifiers.
 	NullifierBinding *NullifierBinding `json:"nullifierBinding,omitempty"`
+
+	// HolderMLDSA44KeySHA256 commits the credential to the holder's
+	// post-quantum key: the lowercase hex SHA-256 of the raw ML-DSA-44
+	// (FIPS 204) public key the holder declared at enrollment and proved
+	// possession of at issuance, next to its Ed25519 key. It sits under the
+	// issuer's signature, so a holder Ed25519 key broken by a quantum
+	// attacker alone does not let the attacker present this credential to a
+	// verifier that also asks for an ML-DSA-44 proof by the committed key.
+	// Omitted when the holder declared no ML-DSA-44 key.
+	HolderMLDSA44KeySHA256 string `json:"holderMlDsa44KeySha256,omitempty"`
 }
 
 // CredentialStatus implements W3C Status List 2021 references for revocation.

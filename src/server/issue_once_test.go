@@ -14,7 +14,7 @@ import (
 // requires exactly one to win; the rest must get ErrSessionAlreadyIssued.
 func assertMarkIssuedOnce(t *testing.T, store SessionStore) {
 	t.Helper()
-	view, err := store.Create(nil, time.Now())
+	view, err := store.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
