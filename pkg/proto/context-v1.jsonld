@@ -83,6 +83,11 @@
           "@type": "xsd:string"
         }
       }
+    },
+
+    "holderMlDsa44KeySha256": {
+      "@id": "personhood:holderMlDsa44KeySha256",
+      "@type": "xsd:hexBinary"
     }
   }
 }

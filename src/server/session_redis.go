@@ -26,15 +26,18 @@ const redisIssuedKeyPrefix = "personhood:session-issued:"
 // mutations with a read-modify-write over Get/Set instead — see the
 // concurrency note on RedisSessionStore).
 type sessionRecord struct {
-	ID                 string                 `json:"id"`
-	HolderDID          types.DID              `json:"holder_did"`
-	HolderPublicKey    ed25519.PublicKey      `json:"holder_public_key,omitempty"`
-	CreatedAt          time.Time              `json:"created_at"`
-	ExpiresAt          time.Time              `json:"expires_at"`
-	VerifiedMethods    []types.VerifiedMethod `json:"verified_methods"`
-	AnchorMethodID     *string                `json:"anchor_method_id,omitempty"`
-	IssuedCredentialID string                 `json:"issued_credential_id,omitempty"`
-	IdentifierKeys     map[string]string      `json:"identifier_keys,omitempty"`
+	ID              string            `json:"id"`
+	HolderDID       types.DID         `json:"holder_did"`
+	HolderPublicKey ed25519.PublicKey `json:"holder_public_key,omitempty"`
+	// HolderMLDSA44PublicKey is absent from records written before holder
+	// ML-DSA-44 keys existed; those read back as nil (no PQ key).
+	HolderMLDSA44PublicKey []byte                 `json:"holder_mldsa44_public_key,omitempty"`
+	CreatedAt              time.Time              `json:"created_at"`
+	ExpiresAt              time.Time              `json:"expires_at"`
+	VerifiedMethods        []types.VerifiedMethod `json:"verified_methods"`
+	AnchorMethodID         *string                `json:"anchor_method_id,omitempty"`
+	IssuedCredentialID     string                 `json:"issued_credential_id,omitempty"`
+	IdentifierKeys         map[string]string      `json:"identifier_keys,omitempty"`
 }
 
 func (r sessionRecord) view() SessionView {
@@ -53,15 +56,16 @@ func (r sessionRecord) view() SessionView {
 	}
 
 	return SessionView{
-		ID:                 r.ID,
-		HolderDID:          r.HolderDID,
-		HolderPublicKey:    holderPub,
-		CreatedAt:          r.CreatedAt,
-		ExpiresAt:          r.ExpiresAt,
-		VerifiedMethods:    methodsCopy,
-		AnchorMethodID:     anchor,
-		IssuedCredentialID: r.IssuedCredentialID,
-		IdentifierKeys:     copyStringMap(r.IdentifierKeys),
+		ID:                     r.ID,
+		HolderDID:              r.HolderDID,
+		HolderPublicKey:        holderPub,
+		HolderMLDSA44PublicKey: copyBytes(r.HolderMLDSA44PublicKey),
+		CreatedAt:              r.CreatedAt,
+		ExpiresAt:              r.ExpiresAt,
+		VerifiedMethods:        methodsCopy,
+		AnchorMethodID:         anchor,
+		IssuedCredentialID:     r.IssuedCredentialID,
+		IdentifierKeys:         copyStringMap(r.IdentifierKeys),
 	}
 }
 
@@ -165,7 +169,7 @@ func (s *RedisSessionStore) read(ctx context.Context, id string) (sessionRecord,
 }
 
 // Create implements SessionStore.
-func (s *RedisSessionStore) Create(holderPublicKey ed25519.PublicKey, now time.Time) (SessionView, error) {
+func (s *RedisSessionStore) Create(holderPublicKey ed25519.PublicKey, holderMLDSA44PublicKey []byte, now time.Time) (SessionView, error) {
 	id, err := randomSessionID()
 	if err != nil {
 		return SessionView{}, err
@@ -176,11 +180,12 @@ func (s *RedisSessionStore) Create(holderPublicKey ed25519.PublicKey, now time.T
 		pubCopy = append(ed25519.PublicKey(nil), holderPublicKey...)
 	}
 	rec := sessionRecord{
-		ID:              id,
-		HolderDID:       holderDID,
-		HolderPublicKey: pubCopy,
-		CreatedAt:       now,
-		ExpiresAt:       now.Add(s.ttl),
+		ID:                     id,
+		HolderDID:              holderDID,
+		HolderPublicKey:        pubCopy,
+		HolderMLDSA44PublicKey: copyBytes(holderMLDSA44PublicKey),
+		CreatedAt:              now,
+		ExpiresAt:              now.Add(s.ttl),
 	}
 	if err := s.write(context.Background(), rec); err != nil {
 		return SessionView{}, err

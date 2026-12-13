@@ -60,7 +60,7 @@ All requests/responses are JSON unless noted.
 | POST | `/v1/methods/{methodId}/begin` | Body: `{session_id, user_input}`. Returns the method's `ChallengeData` with secret fields (`magic_link_url`) redacted unless `DEV_EXPOSE_CHALLENGE_SECRETS=1`. |
 | POST | `/v1/methods/{methodId}/complete` | Body: `{session_id, response}`. Records the result on the session and returns `{result, session}`. |
 | GET  | `/v1/methods/email/verify?session=...&token=...` | Magic-link landing for the email method; calls `CompleteCeremony` internally and renders an HTML success/failure page. |
-| POST | `/v1/credentials/issue` (and `/credentials/issue` alias) | Body: `{session_id, holder_proof_b64?}`. `holder_proof_b64` is the holder key's Ed25519 signature over the `holder_proof_message` that `/enrollment/start` returned; required with `REQUIRE_HOLDER_POP`, checked whenever sent. Issues the W3C VC for the session's accumulated `VerifiedMethods`. Single-use per session. |
+| POST | `/v1/credentials/issue` (and `/credentials/issue` alias) | Body: `{session_id, holder_proof_b64?, holder_pq_proof_b64?}`. `holder_proof_b64` is the holder key's Ed25519 signature over the `holder_proof_message` that `/enrollment/start` returned; required with `REQUIRE_HOLDER_POP`, checked whenever sent. A session that declared an ML-DSA-44 key must send both proofs (`403 holder_proof_required` / `holder_pq_proof_required` / `holder_pq_proof_invalid`). Issues the W3C VC for the session's accumulated `VerifiedMethods`. Single-use per session. |
 | GET  | `/v1/status-list/{listId}` | Public W3C Status List 2021 credential (v0.1 publishes an empty list). |
 
 ### Request flow
@@ -136,6 +136,18 @@ show the user what mode they are in.
   credential is bound to it, so nobody can get a credential bound to a key
   they don't hold. Checked whenever sent; required only with
   `REQUIRE_HOLDER_POP=1` (off until the OpenLine wallet sends it).
+- **Post-quantum holder key** (`holderpop.go`): next to
+  `holder_public_key_b64`, `/enrollment/start` accepts
+  `holder_mldsa44_public_key_b64` (raw 1312-byte ML-DSA-44 key; refused
+  alone with `400 holder_pq_key_without_holder_key`, or malformed with
+  `400 invalid_holder_pq_key`). Such a session must send both
+  `holder_proof_b64` and `holder_pq_proof_b64` (ML-DSA-44, FIPS 204, empty
+  context, over the same `holder_proof_message`) at issuance, whatever
+  `REQUIRE_HOLDER_POP` says, and its credential carries
+  `credentialSubject.holderMlDsa44KeySha256`. `REQUIRE_HOLDER_PQ=1` (off by
+  default; `/v1/config` reports `holder_pq_required`) refuses a holder key
+  without an ML-DSA-44 key (`400 holder_pq_key_required`). Shared test
+  vector: `tests/vectors/holder-pq-pop.json`.
 - **Post-quantum companion signature (experimental, off by default)**: with
   `ISSUER_MLDSA_SK` (base64 32-byte seed) set, every credential also carries
   an ML-DSA-65 signature in `proof.pqProof`, the DID document publishes the

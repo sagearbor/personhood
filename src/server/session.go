@@ -41,10 +41,12 @@ var ErrSessionAlreadyIssued = errors.New("server: session already issued a crede
 // Implementations MUST be safe for concurrent use.
 type SessionStore interface {
 	// Create makes a fresh session bound to holderPublicKey (nil if the
-	// client supplied none) and returns its view. now is the creation
+	// client supplied none) and returns its view. holderMLDSA44PublicKey is
+	// the holder's raw ML-DSA-44 public key, nil if none was declared (the
+	// handler validates it; the store only keeps it). now is the creation
 	// timestamp; the returned ExpiresAt is now plus the store's configured
 	// TTL.
-	Create(holderPublicKey ed25519.PublicKey, now time.Time) (SessionView, error)
+	Create(holderPublicKey ed25519.PublicKey, holderMLDSA44PublicKey []byte, now time.Time) (SessionView, error)
 
 	// Get returns the current view of the session with the given ID, or
 	// ErrSessionNotFound if it does not exist or has expired.
@@ -82,12 +84,17 @@ type SessionView struct {
 	// HolderPublicKey is the client-supplied Ed25519 public key backing
 	// HolderDID (nil when the client did not supply one). Marshals as
 	// standard base64 under holder_public_key_b64; omitted entirely when nil.
-	HolderPublicKey    ed25519.PublicKey      `json:"holder_public_key_b64,omitempty"`
-	CreatedAt          time.Time              `json:"created_at"`
-	ExpiresAt          time.Time              `json:"expires_at"`
-	VerifiedMethods    []types.VerifiedMethod `json:"verified_methods"`
-	AnchorMethodID     *string                `json:"anchor_method_id,omitempty"`
-	IssuedCredentialID string                 `json:"issued_credential_id,omitempty"`
+	HolderPublicKey ed25519.PublicKey `json:"holder_public_key_b64,omitempty"`
+	// HolderMLDSA44PublicKey is the holder's raw ML-DSA-44 public key,
+	// declared next to HolderPublicKey (nil when none was declared). A
+	// session with one must prove possession of both keys at issuance (see
+	// holderpop.go). Marshals as standard base64; omitted when nil.
+	HolderMLDSA44PublicKey []byte                 `json:"holder_mldsa44_public_key_b64,omitempty"`
+	CreatedAt              time.Time              `json:"created_at"`
+	ExpiresAt              time.Time              `json:"expires_at"`
+	VerifiedMethods        []types.VerifiedMethod `json:"verified_methods"`
+	AnchorMethodID         *string                `json:"anchor_method_id,omitempty"`
+	IssuedCredentialID     string                 `json:"issued_credential_id,omitempty"`
 	// IdentifierKeys maps identifier kind ("email", "phone") to the keyed
 	// hash of the identifier verified in this session. Server-internal:
 	// json:"-" keeps it out of every API response (the stores persist it
@@ -135,6 +142,7 @@ type session struct {
 	id                 string
 	holderDID          types.DID
 	holderPublicKey    ed25519.PublicKey
+	holderMLDSA44Key   []byte
 	createdAt          time.Time
 	expiresAt          time.Time
 	verifiedMethods    []types.VerifiedMethod
@@ -164,15 +172,16 @@ func (sess *session) view() SessionView {
 	}
 
 	return SessionView{
-		ID:                 sess.id,
-		HolderDID:          sess.holderDID,
-		HolderPublicKey:    holderPub,
-		CreatedAt:          sess.createdAt,
-		ExpiresAt:          sess.expiresAt,
-		VerifiedMethods:    methodsCopy,
-		AnchorMethodID:     anchor,
-		IssuedCredentialID: sess.issuedCredentialID,
-		IdentifierKeys:     copyStringMap(sess.identifierKeys),
+		ID:                     sess.id,
+		HolderDID:              sess.holderDID,
+		HolderPublicKey:        holderPub,
+		HolderMLDSA44PublicKey: copyBytes(sess.holderMLDSA44Key),
+		CreatedAt:              sess.createdAt,
+		ExpiresAt:              sess.expiresAt,
+		VerifiedMethods:        methodsCopy,
+		AnchorMethodID:         anchor,
+		IssuedCredentialID:     sess.issuedCredentialID,
+		IdentifierKeys:         copyStringMap(sess.identifierKeys),
 	}
 }
 
@@ -200,7 +209,7 @@ func NewInMemorySessionStore(ttl time.Duration) *InMemorySessionStore {
 }
 
 // Create implements SessionStore.
-func (s *InMemorySessionStore) Create(holderPublicKey ed25519.PublicKey, now time.Time) (SessionView, error) {
+func (s *InMemorySessionStore) Create(holderPublicKey ed25519.PublicKey, holderMLDSA44PublicKey []byte, now time.Time) (SessionView, error) {
 	id, err := randomSessionID()
 	if err != nil {
 		return SessionView{}, err
@@ -211,11 +220,12 @@ func (s *InMemorySessionStore) Create(holderPublicKey ed25519.PublicKey, now tim
 		pubCopy = append(ed25519.PublicKey(nil), holderPublicKey...)
 	}
 	sess := &session{
-		id:              id,
-		holderDID:       holderDID,
-		holderPublicKey: pubCopy,
-		createdAt:       now,
-		expiresAt:       now.Add(s.ttl),
+		id:               id,
+		holderDID:        holderDID,
+		holderPublicKey:  pubCopy,
+		holderMLDSA44Key: copyBytes(holderMLDSA44PublicKey),
+		createdAt:        now,
+		expiresAt:        now.Add(s.ttl),
 	}
 	s.mu.Lock()
 	s.sessions[id] = sess
@@ -329,6 +339,14 @@ func (s *InMemorySessionStore) SetIdentifierKey(sessionID, kind, key string) err
 	}
 	sess.identifierKeys[kind] = key
 	return nil
+}
+
+// copyBytes returns a copy of b, or nil when b is empty.
+func copyBytes(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return append([]byte(nil), b...)
 }
 
 // copyStringMap returns a copy of m, or nil when m is empty.

@@ -33,6 +33,7 @@ The type name added by Personhood is `PersonhoodCredential` (alongside the stand
 | `credentialSubject.verifiedMethods` | required | array, length ≥ 1, MUST include ≥ 1 anchor | The list of completed methods that backs this credential |
 | `credentialSubject.anchorPresent` | required | boolean | Convenience flag; MUST be `true` (issuance refuses anchorless credentials) |
 | `credentialSubject.nullifierBinding` | optional | object | Pedersen-BN254 commitment for ZK-aware integrators |
+| `credentialSubject.holderMlDsa44KeySha256` | optional | hex string | Lowercase hex SHA-256 of the holder's raw ML-DSA-44 public key, present when the holder declared one at enrollment and proved possession of it (and of its Ed25519 key) at issuance |
 | `credentialSchema` | recommended | object | Points to the JSON Schema at `https://personhood.protocol/credentials/v1/schema.json` |
 | `credentialStatus` | recommended | object | W3C Status List 2021 entry for revocation |
 | `proof` | required | object | Ed25519Signature2020 over URDNA2015 canonical form |

@@ -310,7 +310,7 @@ func TestLoadConfig_IdentifierKey(t *testing.T) {
 
 func TestInMemorySessionStore_IdentifierKeys(t *testing.T) {
 	st := NewInMemorySessionStore(time.Hour)
-	view, _ := st.Create(nil, time.Now())
+	view, _ := st.Create(nil, nil, time.Now())
 	if err := st.SetIdentifierKey(view.ID, identifierKindEmail, "k1"); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestIntegration_FirestoreIdentifierStore(t *testing.T) {
 
 	// The Firestore session store persists identifier keys.
 	sessions := NewFirestoreSessionStore(client, time.Hour)
-	view, err := sessions.Create(nil, time.Now())
+	view, err := sessions.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

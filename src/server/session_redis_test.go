@@ -42,7 +42,7 @@ func TestIntegration_RedisSessionStore_CreateGetRecordIssue(t *testing.T) {
 	}
 	now := time.Now()
 
-	view, err := store.Create(pub, now)
+	view, err := store.Create(pub, nil, now)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestIntegration_RedisSessionStore_GetMissingOrExpired(t *testing.T) {
 
 	// A store with a near-zero TTL should expire its own sessions.
 	shortStore := NewRedisSessionStore(client, 100*time.Millisecond)
-	view, err := shortStore.Create(nil, time.Now())
+	view, err := shortStore.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestIntegration_RedisSessionStore_SharedAcrossInstances(t *testing.T) {
 	writer := NewRedisSessionStore(client, time.Hour)
 	reader := NewRedisSessionStore(client, time.Hour)
 
-	view, err := writer.Create(nil, time.Now())
+	view, err := writer.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatalf("Create on writer: %v", err)
 	}

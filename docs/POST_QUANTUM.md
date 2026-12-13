@@ -100,6 +100,17 @@ keys (the `did:key` the wallet signs presentations with) and OpenLine's own
 transaction signatures are Ed25519 too and need the same treatment; this
 change covers only the issuer's credential signature.
 
+Holder keys, first step: a wallet may declare an ML-DSA-44 public key
+(`holder_mldsa44_public_key_b64`) next to its Ed25519 holder key at
+`/enrollment/start`. The issuer then requires both proofs at issuance (the
+ML-DSA-44 one is `holder_pq_proof_b64`, FIPS 204 with an empty context over
+the same `holder_proof_message`) and the credential commits to the key as
+`credentialSubject.holderMlDsa44KeySha256`, under the issuer's signature. A
+verifier that also asks the presenter for an ML-DSA-44 signature by that key
+is then safe against a broken Ed25519 holder key alone. `REQUIRE_HOLDER_PQ=1`
+makes the ML-DSA-44 key mandatory for every holder key. Test vector:
+`tests/vectors/holder-pq-pop.json`.
+
 ## Switching it on
 
 ```bash
