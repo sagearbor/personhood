@@ -111,6 +111,32 @@ is then safe against a broken Ed25519 holder key alone. `REQUIRE_HOLDER_PQ=1`
 makes the ML-DSA-44 key mandatory for every holder key. Test vector:
 `tests/vectors/holder-pq-pop.json`.
 
+Compatibility and rollout, holder keys:
+
+- **Older Go verifiers reject credentials that carry the commitment.**
+  `credential.Verify` re-marshals the credential from its Go struct before
+  canonicalizing (JCS), so a verifier built against a `pkg/types` without
+  `HolderMLDSA44KeySHA256` drops the field and the issuer's signature fails.
+  The TypeScript SDK verifies the raw JSON and is unaffected. Credentials
+  without the field (every holder that declared no ML-DSA-44 key) verify
+  as before everywhere. So: upgrade the Go verifiers that will see these
+  credentials (for OpenLine, the chain; there it is a consensus change)
+  before any wallet starts declaring the key.
+- **Mixed issuer revisions can drop the key.** A server revision older than
+  this change that rewrites a session in Redis or Firestore (for example
+  while recording a completed method) does not know the field and writes
+  the session back without it; issuance then proceeds as Ed25519-only and
+  the credential carries no commitment. Nothing is forged, but the holder
+  silently gets a weaker credential. Let a deploy finish (all traffic on
+  the new revision) before wallets send the key, and have wallets check
+  that the issued credential's `holderMlDsa44KeySha256` equals the SHA-256
+  of their own key, starting a new session if it does not.
+- The commitment alone protects nothing until verifiers ask for it: a
+  verifier (the OpenLine chain) must also require an ML-DSA-44 signature
+  over the presentation by a key whose SHA-256 equals the commitment. The
+  credential carries only the hash, so the presentation must carry the
+  1,312-byte public key.
+
 ## Switching it on
 
 ```bash

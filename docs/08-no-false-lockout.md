@@ -148,6 +148,9 @@ vouch standing (strikes, quota) does not move to the new key.
 | Recovery limits | `recovery_pending`, `recovery_cooldown`, `recovery_needs_review` | Each names manual review. |
 | Declined-match cap | `face_match_limit` | Manual review. |
 | Recovery without a second factor | `recovery_factor_missing` | Lists every factor this issuer offers, plus manual review. |
+| Post-quantum holder key at start (`invalid_holder_pq_key`, `holder_pq_key_without_holder_key`) | Malformed request | Wallet bug, not an identity signal. Nothing is recorded; a corrected request starts normally. |
+| `holder_pq_key_required` (`REQUIRE_HOLDER_PQ`, off by default) | A holder key without an ML-DSA-44 key | Update the wallet; nothing is recorded. **Operators: turn it on only after the wallets people actually use send the key**, otherwise everyone on an older wallet is stopped at the door. |
+| Holder proofs at issue (`holder_proof_required` / `_invalid`, `holder_pq_proof_required` / `_invalid`) | Missing or wrong signature by the session's declared keys | Retryable: the refusal does not consume the session. A person who lost the keys mid-session (new phone) starts a new session with a new key pair; no key is remembered across sessions. |
 
 ### Reinstatement
 
