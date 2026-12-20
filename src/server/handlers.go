@@ -581,7 +581,26 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	// seed, so the same inbox always gets the same binding no matter how
 	// many device keys it enrolls with (identifier.go).
 	bio := selfieCommitment(view.VerifiedMethods)
-	if bio == "" && s.identifierKeys != nil {
+	// A session that declined a face match ("not me": a twin or a
+	// look-alike) must not carry the matched identity's document, and an
+	// email or phone never names it: a family shares an inbox, so two
+	// siblings on the declined route would otherwise share one nullifier.
+	// Its binding comes from its own document, or else stays the holder
+	// key's (nolockout.go, declinedMatchEvidence).
+	holderOnly := false
+	if s.lockout != nil {
+		declined, refusal, err := s.declinedMatchEvidence(r.Context(), view)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "issuance_check_failed", err.Error())
+			return
+		}
+		if refusal != nil {
+			refusal.write(w)
+			return
+		}
+		holderOnly = declined && bio == "" && view.IdentifierKeys[identifierKindDocument] == ""
+	}
+	if bio == "" && !holderOnly && s.identifierKeys != nil {
 		for _, vm := range view.VerifiedMethods {
 			if kind := identifierKindForMethod(vm.MethodID); kind != "" && view.IdentifierKeys[kind] == "" {
 				// Verified before this issuer keyed identifiers (an
@@ -610,7 +629,7 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	// another of their seeds (see holderrevoke.go).
 	var seedCommitments []string
 	if s.holders != nil {
-		seedCommitments, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, bio != "")
+		seedCommitments, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, bio != "" || holderOnly)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "identifier_seed_failed", err.Error())
 			return

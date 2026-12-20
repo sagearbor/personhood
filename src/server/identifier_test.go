@@ -129,6 +129,50 @@ func TestResolveIdentifierSeed(t *testing.T) {
 	}
 }
 
+// A document is one person; an inbox can be a family's. A new document
+// starts its own seed even beside a known email or phone, and a known
+// document's seed wins over them.
+func TestResolveIdentifierSeed_DocumentDecidesAlone(t *testing.T) {
+	ctx := context.Background()
+	st := NewInMemoryIdentifierStore()
+	inbox, line := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	family, err := resolveIdentifierSeed(ctx, st, map[string]string{identifierKindEmail: inbox, identifierKindPhone: line})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		keys map[string]string
+		same string // "" = must be new; otherwise the name of the earlier row it must equal
+	}{
+		{"ann: passport + family inbox", map[string]string{identifierKindDocument: strings.Repeat("1", 64), identifierKindEmail: inbox}, ""},
+		{"bea: passport + family inbox + family phone", map[string]string{identifierKindDocument: strings.Repeat("2", 64), identifierKindEmail: inbox, identifierKindPhone: line}, ""},
+		{"ann again: passport alone", map[string]string{identifierKindDocument: strings.Repeat("1", 64)}, "ann: passport + family inbox"},
+		{"bea again: passport + a new inbox", map[string]string{identifierKindDocument: strings.Repeat("2", 64), identifierKindEmail: strings.Repeat("9", 64)}, "bea: passport + family inbox + family phone"},
+		{"the inbox alone", map[string]string{identifierKindEmail: inbox}, "family"},
+		{"bea's new inbox alone", map[string]string{identifierKindEmail: strings.Repeat("9", 64)}, "bea: passport + family inbox + family phone"},
+	}
+	seen := map[string]string{"family": family}
+	for _, c := range cases {
+		got, err := resolveIdentifierSeed(ctx, st, c.keys)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.same != "" {
+			if got != seen[c.same] {
+				t.Errorf("%s: seed differs from %q", c.name, c.same)
+			}
+			continue
+		}
+		for name, s := range seen {
+			if s == got {
+				t.Errorf("%s: got the seed of %q", c.name, name)
+			}
+		}
+		seen[c.name] = got
+	}
+}
+
 func TestResolveIdentifierSeed_ConcurrentSameIdentifier(t *testing.T) {
 	ctx := context.Background()
 	st := NewInMemoryIdentifierStore()
