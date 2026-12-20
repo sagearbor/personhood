@@ -98,6 +98,13 @@ type lockoutEnv struct {
 // seeds, an admin token, and NO_FALSE_LOCKOUT with a 72 h window.
 func newLockoutEnv(t *testing.T, mutate func(*Config)) *lockoutEnv {
 	t.Helper()
+	return newLockoutEnvDeps(t, mutate, nil)
+}
+
+// newLockoutEnvDeps is newLockoutEnv with a last word on the dependencies
+// (for example durable vouch stores).
+func newLockoutEnvDeps(t *testing.T, mutate func(*Config), mutateDeps func(*Dependencies)) *lockoutEnv {
+	t.Helper()
 	env := &lockoutEnv{clock: &fakeClock{}}
 	relay := &SelfieMatchRelay{}
 	base, srv, email, _, cleanup := newTestServerWithDeps(t, func(c *Config) {
@@ -123,6 +130,9 @@ func newLockoutEnv(t *testing.T, mutate func(*Config)) *lockoutEnv {
 		}
 		d.VouchGraph = graph
 		d.InPersonVouch = &InPersonVouchOptions{Anchor: true, DedupeMethods: DefaultDedupeMethods, Required: 1, MaxPerPeriod: 2}
+		if mutateDeps != nil {
+			mutateDeps(d)
+		}
 	})
 	t.Cleanup(cleanup)
 	srv.SetNowFunc(env.clock.now)

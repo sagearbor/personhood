@@ -221,11 +221,17 @@ section 3.
   the main open integration question.
 - A stolen holder key can be used to frame its owner. Wallets must only sign
   slot statements for spends they built themselves.
-- The vouch store (offers, quotas, strikes) is in-memory in this version: a
-  restart forgets quotas and suspensions (bans and revocations persist, they
-  live in the ledger and status list). Persisting it is the first follow-up
-  before the anchor is turned on for real users. The issuer must run as one
-  instance (`--max-instances 1`), as it already does.
+- The vouch store is durable when the issuer has a store
+  (`src/server/vouch_store.go`): with `FIRESTORE_PROJECT_ID` or `REDIS_URL`
+  set, confirmed vouches, each voucher's quota, strikes, suspension and
+  revocation, and the trust graph are kept there
+  (`personhood-vouch-vouches`, `-vouchers`, `-trust`, `-graph`, keyed by
+  `sha256(DID)`) and survive a restart. Without either they are in memory,
+  as before. Ceremony offers are always in memory: they live for minutes
+  and hold both phones' IP addresses, so after a restart the two people
+  show the QR again. The issuer must run as one instance
+  (`--max-instances 1`), as it already does: a vouch is a read-modify-write
+  under a process lock, not a store transaction.
 
 ## 6. Fit with OpenLine's on-chain vouching (PR #161)
 

@@ -108,7 +108,10 @@ func inPersonOptionsFromEnv() (*InPersonVouchOptions, error) {
 
 // wireInPersonVouch builds the ceremony, mounts its routes and, with the
 // anchor policy on, registers the anchor and its dedupe prerequisite.
-func (s *Server) wireInPersonVouch(opts *InPersonVouchOptions, graph socialvouching.GraphStore) error {
+func (s *Server) wireInPersonVouch(opts *InPersonVouchOptions, graph socialvouching.GraphStore, store socialvouching.InPersonStore) error {
+	if store == nil {
+		store = socialvouching.NewInMemoryInPersonStore()
+	}
 	if graph == nil {
 		return fmt.Errorf("server: in-person vouching needs Dependencies.VouchGraph (BuildDependencies sets it)")
 	}
@@ -131,7 +134,7 @@ func (s *Server) wireInPersonVouch(opts *InPersonVouchOptions, graph socialvouch
 
 	p := socialvouching.NewInPerson(socialvouching.InPersonConfig{
 		Graph:     graph,
-		Store:     socialvouching.NewInMemoryInPersonStore(),
+		Store:     store,
 		Verifier:  s,
 		IssuerDID: string(s.issuerDID),
 		DIDForKey: func(pub ed25519.PublicKey) (string, error) {

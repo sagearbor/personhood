@@ -225,5 +225,6 @@ that). Reviews live in the same Firestore / Redis store as the holder ledger.
   re-signs a slot" belongs in the OpenLine wallet. This PR adds the appeal
   path for when it happens anyway.
 - **Liveness (proof of life) for UBI** and death: not started.
-- The in-person vouch store is still in memory (doc 07); strikes taken back
-  by a reinstatement are as durable as the strikes themselves.
+- Strikes taken back by a reinstatement are as durable as the strikes
+  themselves: kept in Firestore / Redis when the issuer has one (doc 07),
+  in memory otherwise.
