@@ -117,6 +117,16 @@ type Config struct {
 	// Env: REQUIRE_HOLDER_POP.
 	RequireHolderPoP bool
 
+	// RequireHolderPQ makes POST /enrollment/start refuse a request that
+	// declares an Ed25519 holder key without an ML-DSA-44 holder key next
+	// to it (holder_mldsa44_public_key_b64). Requests that declare no
+	// holder key at all are unaffected. Sessions that do declare an
+	// ML-DSA-44 key must prove both keys at issuance whether or not this is
+	// on (see holderpop.go).
+	//
+	// Env: REQUIRE_HOLDER_PQ.
+	RequireHolderPQ bool
+
 	// HolderRevocation turns on holder revocation (holderrevoke.go): the
 	// issuer records each issuance per holder, refuses issuance to revoked
 	// holders and banned nullifier seeds, and mounts POST
@@ -178,6 +188,8 @@ type Config struct {
 //     Config.IdentifierHMACKey.
 //   - REQUIRE_HOLDER_POP           default off. When on, issuance needs a
 //     holder_proof_b64 from any session that declared a holder key.
+//   - REQUIRE_HOLDER_PQ            default off. When on, /enrollment/start
+//     refuses a holder key without an ML-DSA-44 holder key.
 //   - ISSUER_MLDSA_SK              default empty (Ed25519-only credentials).
 //     Base64 32-byte seed; see Config.IssuerPQSeed.
 //   - RATE_LIMIT                   default on (DefaultRateLimitConfig);
@@ -194,6 +206,7 @@ func LoadConfigFromEnv() (Config, error) {
 		EnrollmentInviteCode:   strings.TrimSpace(os.Getenv("ENROLLMENT_INVITE_CODE")),
 		AdminToken:             strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
 		RequireHolderPoP:       envBool(os.Getenv("REQUIRE_HOLDER_POP")),
+		RequireHolderPQ:        envBool(os.Getenv("REQUIRE_HOLDER_PQ")),
 		HolderRevocation:       envBool(os.Getenv("HOLDER_REVOCATION_ENABLED")),
 		NoFalseLockout:         envBool(os.Getenv("NO_FALSE_LOCKOUT")),
 	}

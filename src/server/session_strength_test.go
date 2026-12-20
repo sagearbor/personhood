@@ -13,7 +13,7 @@ import (
 func TestRecordMethodResultUsesResultStrength(t *testing.T) {
 	s := NewInMemorySessionStore(time.Hour)
 	now := time.Now()
-	sess, err := s.Create(nil, now)
+	sess, err := s.Create(nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}

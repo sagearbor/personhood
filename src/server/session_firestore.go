@@ -84,7 +84,7 @@ func (s *FirestoreSessionStore) read(ctx context.Context, id string) (sessionRec
 }
 
 // Create implements SessionStore.
-func (s *FirestoreSessionStore) Create(holderPublicKey ed25519.PublicKey, now time.Time) (SessionView, error) {
+func (s *FirestoreSessionStore) Create(holderPublicKey ed25519.PublicKey, holderMLDSA44PublicKey []byte, now time.Time) (SessionView, error) {
 	id, err := randomSessionID()
 	if err != nil {
 		return SessionView{}, err
@@ -95,11 +95,12 @@ func (s *FirestoreSessionStore) Create(holderPublicKey ed25519.PublicKey, now ti
 		pubCopy = append(ed25519.PublicKey(nil), holderPublicKey...)
 	}
 	rec := sessionRecord{
-		ID:              id,
-		HolderDID:       holderDID,
-		HolderPublicKey: pubCopy,
-		CreatedAt:       now,
-		ExpiresAt:       now.Add(s.ttl),
+		ID:                     id,
+		HolderDID:              holderDID,
+		HolderPublicKey:        pubCopy,
+		HolderMLDSA44PublicKey: copyBytes(holderMLDSA44PublicKey),
+		CreatedAt:              now,
+		ExpiresAt:              now.Add(s.ttl),
 	}
 	if err := s.write(context.Background(), rec); err != nil {
 		return SessionView{}, err

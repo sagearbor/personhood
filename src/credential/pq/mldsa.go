@@ -1,6 +1,7 @@
 // Package pq provides the ML-DSA-65 (FIPS 204) post-quantum companion
 // signature for Personhood credentials: a credential.PQSigner for issuers
-// and a credential.PQVerifier for verifiers. Experimental; see
+// and a credential.PQVerifier for verifiers. It also holds the ML-DSA-44
+// helpers for holder keys (holder.go). Experimental; see
 // docs/POST_QUANTUM.md.
 //
 // It is its own Go module so that importers of src/credential do not pull

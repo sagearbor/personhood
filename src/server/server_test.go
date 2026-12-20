@@ -568,7 +568,7 @@ func TestConfig_DecodeIssuerKey(t *testing.T) {
 
 func TestSession_RecordRejectsAfterIssued(t *testing.T) {
 	store := NewInMemorySessionStore(time.Minute)
-	sess, err := store.Create(nil, time.Now())
+	sess, err := store.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

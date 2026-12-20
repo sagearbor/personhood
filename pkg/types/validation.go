@@ -141,7 +141,24 @@ func (vc PersonhoodCredential) Validate() error {
 			return fmt.Errorf("credential: anchorMethodId %q not present in verifiedMethods", anchor)
 		}
 	}
+	if h := vc.CredentialSubject.HolderMLDSA44KeySHA256; h != "" && !isLowerHex64(h) {
+		return errors.New("credential: credentialSubject.holderMlDsa44KeySha256 must be 64 lowercase hex characters")
+	}
 	return nil
+}
+
+// isLowerHex64 reports whether s is exactly 64 lowercase hex characters (a
+// hex SHA-256 digest).
+func isLowerHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // containsString reports whether a slice contains a given string.

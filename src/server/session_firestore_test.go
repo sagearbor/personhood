@@ -38,7 +38,7 @@ func TestIntegration_FirestoreSessionStore_CreateGetRecordIssue(t *testing.T) {
 	}
 	now := time.Now()
 
-	view, err := store.Create(pub, now)
+	view, err := store.Create(pub, nil, now)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestIntegration_FirestoreSessionStore_GetMissingOrExpired(t *testing.T) {
 
 	// A store with a near-zero TTL should expire its own sessions.
 	shortStore := NewFirestoreSessionStore(client, 100*time.Millisecond)
-	view, err := shortStore.Create(nil, time.Now())
+	view, err := shortStore.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestIntegration_FirestoreSessionStore_SharedAcrossInstances(t *testing.T) {
 	writer := NewFirestoreSessionStore(client, time.Hour)
 	reader := NewFirestoreSessionStore(client, time.Hour)
 
-	view, err := writer.Create(nil, time.Now())
+	view, err := writer.Create(nil, nil, time.Now())
 	if err != nil {
 		t.Fatalf("Create on writer: %v", err)
 	}

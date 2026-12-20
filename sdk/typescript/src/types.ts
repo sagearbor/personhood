@@ -22,6 +22,8 @@ export interface CredentialSubject {
   verifiedMethods: VerifiedMethod[];
   anchorMethodId?: string;
   nullifierBinding?: NullifierBinding;
+  /** Lowercase hex SHA-256 of the holder's raw ML-DSA-44 public key, when one was declared. */
+  holderMlDsa44KeySha256?: string;
 }
 
 export interface CredentialStatus {
