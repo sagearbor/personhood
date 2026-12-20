@@ -598,7 +598,9 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 			refusal.write(w)
 			return
 		}
-		holderOnly = declined && bio == "" && view.IdentifierKeys[identifierKindDocument] == ""
+		// The same goes for a person an operator reviewed (no selfie
+		// possible, or a look-alike): the approval is for this holder key.
+		holderOnly = (declined || hasVerified(view, OperatorReviewMethodID)) && bio == "" && view.IdentifierKeys[identifierKindDocument] == ""
 	}
 	if bio == "" && !holderOnly && s.identifierKeys != nil {
 		for _, vm := range view.VerifiedMethods {

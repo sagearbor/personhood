@@ -240,6 +240,33 @@ func edgeTwinOwnDocumentsSharedInbox(t *testing.T) {
 	}
 }
 
+// Two siblings who cannot take a selfie, each approved by an operator,
+// sharing the family inbox: two identities.
+func edgeNoSelfieSharedInbox(t *testing.T) {
+	env := newLockoutEnv(t, nil)
+	seen := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		p := env.person(t)
+		st, out := do(t, http.MethodPost, env.base+"/v1/reviews", map[string]any{"session_id": p.session.SessionID, "kind": ReviewNoSelfie, "message": "blind"}, nil)
+		if st != 200 {
+			t.Fatalf("review: %d %v", st, out)
+		}
+		if st, d := env.admin(t, http.MethodPost, "/v1/admin/reviews/"+out["review_id"].(string)+"/decide", map[string]any{"approve": true, "note": "met in person"}); st != 200 {
+			t.Fatalf("decide: %d %v", st, d)
+		}
+		p2 := env.again(t, p)
+		env.verifyEmail(t, p2, "family@example.com")
+		if r := p2.complete(t, env.base, OperatorReviewMethodID, nil); !r.Result.Success {
+			t.Fatalf("operator-review anchor: %+v", r.Result)
+		}
+		n := nullifierOf(env.mustIssue(t, p2))
+		if n == "" || seen[n] {
+			t.Fatalf("sibling %d: nullifier %q is empty or shared", i, n)
+		}
+		seen[n] = true
+	}
+}
+
 // Two twins, two lives: neither one's recovery or revocation touches the
 // other, and the second can never move the first's identity.
 func edgeTwinIndependent(t *testing.T) {

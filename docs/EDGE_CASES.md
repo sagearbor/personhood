@@ -28,7 +28,7 @@ checks that nothing changes with it off.
 | (Lost credential, kept key) | Same key + same face is re-issued at once | `reenroll_same_key` |
 | No ID documents | In-person vouch path | `TestIntegration_InPersonVouchAnchorAndEquivocation` (inperson_test.go). Bootstrapping a new village with no vouchers: **not yet** (manual review is the stopgap) |
 | Shared family phone | 5 people, 1 phone, 1 inbox: 5 credentials, 5 nullifiers; the per-IP limiter only delays | `shared_family_phone`. `ANDROID_KEY_ATTESTATION_MAX_PER_DEVICE` must not be set below a household (doc 08, section 3) |
-| Blind or low vision | Manual review leads to an `operator-review` anchor | `no_selfie_possible`. Spoken prompts: **not yet** |
+| Blind or low vision | Manual review leads to an `operator-review` anchor; siblings who share an inbox still get one identity each | `no_selfie_possible`, `no_selfie_shared_inbox`. Spoken prompts: **not yet** |
 | Can't blink or turn head | Same | `no_selfie_possible` |
 | Religious face covering | Same; an in-person vouch still needs a selfie today | `no_selfie_possible` |
 | No camera / feature phone | Same (needs someone else's phone for the web app) | `no_selfie_possible`; feature phones: **not yet** |

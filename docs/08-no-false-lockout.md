@@ -194,7 +194,9 @@ A key retired by a completed recovery cannot be reinstated
 Approving `face_match`, `no_selfie` or `other` lets the holder key complete
 **`operator-review`**, an anchor at strength **50** (the floor), within 30
 days. It is exactly as strong as the operator's process: a video call, a
-meeting, a known NGO worker's word. Approving `recovery` opens a recovery
+meeting, a known NGO worker's word. The credential's nullifier is the
+holder key's (or the person's document's), not an email's or phone's: a
+family shares an inbox, and the approval was for this key. Approving `recovery` opens a recovery
 with factor `operator_review`. Approving an appeal reinstates.
 
 The queue holds at most 5,000 open cases (`503 review_queue_full` after

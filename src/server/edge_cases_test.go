@@ -53,6 +53,7 @@ func TestEdgeCases(t *testing.T) {
 		{"wallet_double_sign_bug", "Wallet bug signs one payment twice", "equivocation bans and strikes the voucher; the refusal names the appeal path; a signed appeal approved by the operator reinstates the person, restores the voucher, and the same proof cannot ban again", edgeWalletDoubleSign},
 		{"vouch_over_video", "Vouch over a video call", "a vouch from two different networks is accepted and recorded with same_network=false (relayable, as documented)", edgeVouchOverVideo},
 		{"no_selfie_possible", "Blind / palsy / face covering / no camera", "without a selfie, manual review leads to an operator-review anchored credential", edgeNoSelfie},
+		{"no_selfie_shared_inbox", "Blind / face covering, siblings sharing an inbox", "two operator-reviewed people with one family inbox get two nullifiers (the approval is for the holder key, not the inbox)", edgeNoSelfieSharedInbox},
 		{"same_email_twice", "Same email many times", "one inbox is one person: the second enrollment gets the same nullifier", edgeSameEmail},
 		{"flag_off_unchanged", "(compatibility)", "with NO_FALSE_LOCKOUT off a duplicate face is refused exactly as before and the new routes are absent", edgeFlagOff},
 	}
