@@ -187,6 +187,9 @@ POST /v1/admin/revoke-holder   Authorization: Bearer $ADMIN_TOKEN
    seed, so banning it bans the seed: a new enrollment that resolves to the same
    inbox, phone or face is refused with `403 nullifier_revoked`, whatever new
    device key it brings. The same holder key gets `403 holder_revoked`.
+   One exception: an email or phone that the credential does not carry does
+   not refuse an identity that was issued before and is not banned itself (a
+   family shares an inbox).
 4. Penalizes the holder's vouchers (section 4), when in-person vouching is on.
 
 ### Data shapes (`HolderLedger`)

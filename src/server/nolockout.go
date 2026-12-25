@@ -635,6 +635,25 @@ func (s *Server) lockoutRecordIssuance(ctx context.Context, view SessionView, co
 				links = append(links, identityKeyNullifier(c))
 			}
 		}
+		// An email or phone verified before this enrollment keeps its own
+		// seed beside a document's (resolveIdentifierSeed), so it is not
+		// among the commitments. It is still a proof issued with this face:
+		// without the link, adding a passport would take away recovery by
+		// the inbox the person enrolled with.
+		if s.identifiers != nil {
+			for kind, key := range view.IdentifierKeys {
+				if kind == identifierKindDocument {
+					continue
+				}
+				seed, found, err := s.identifiers.Lookup(ctx, key)
+				if err != nil {
+					return err
+				}
+				if found {
+					links = append(links, identityKeyNullifier(NullifierBindingForIdentifierSeed(seed).Commitment))
+				}
+			}
+		}
 		for _, vm := range view.VerifiedMethods {
 			if contains(s.cfg.Lockout.RecoveryDocumentMethods, vm.MethodID) && vm.AttestationDigest != "" {
 				links = append(links, identityKeyAttestation(vm.MethodID, vm.AttestationDigest))

@@ -655,13 +655,14 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	// credential carries, so a revoked person can't come back through
 	// another of their seeds (see holderrevoke.go).
 	var seedCommitments []string
+	var inboxCommitment string
 	if s.holders != nil {
-		seedCommitments, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, bio != "" || holderOnly)
+		seedCommitments, inboxCommitment, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, bio != "" || holderOnly)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "identifier_seed_failed", err.Error())
 			return
 		}
-		apiErr, err := s.checkHolderBans(r.Context(), view.HolderDID, seedCommitments)
+		apiErr, err := s.checkHolderBans(r.Context(), view, seedCommitments, inboxCommitment)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "ban_check_failed", err.Error())
 			return

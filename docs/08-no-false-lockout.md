@@ -82,7 +82,7 @@ session:
 
 | Factor | How it is checked |
 |---|---|
-| `identifier` | The session verified an email or phone whose seed was once issued together with this face. The link is kept per identity (`personhood-identity-links`), so it survives earlier recoveries. |
+| `identifier` | The session verified an email or phone whose seed was once issued together with this face. The link is kept per identity (`personhood-identity-links`), so it survives earlier recoveries, and adding a passport later does not remove the inbox the person enrolled with. |
 | `vouchers` | `RECOVERY_VOUCHES` (default 2) people who vouched in person for the current holder have vouched in person for the new key, through the normal ceremony. |
 | `document` | The session completed a method listed in `RECOVERY_DOCUMENT_METHODS` whose attestation digest was once issued together with this face. Empty by default. Intended for the document-chip anchor: set `RECOVERY_DOCUMENT_METHODS=<its method id>` once it is merged, provided its digest is stable per document. |
 | `operator_review` | An operator approved a `kind: "recovery"` review. |
@@ -150,7 +150,7 @@ vouch standing (strikes, quota) does not move to the new key.
 | In-person-vouch anchor | `insufficient_vouches:have=n/k` | Collect more vouches; vouches persist across sessions. |
 | Equivocation (`/v1/revocations/equivocation`) | Holder banned, credentials revoked, seeds banned, vouchers struck | Appeal: `POST /v1/appeals {holder_did, message, signature_b64?}` (signed by the banned key when it still exists, `AppealMessage`; unsigned is accepted and marked so). The operator reviews (for example reproduces a wallet bug) and approves: reinstatement. |
 | Operator revoke-holder | Same as above | Same appeal. |
-| Re-enrollment after a ban | `403 holder_revoked` / `403 nullifier_revoked` | The message is neutral (no longer "for cheating") and, with `NO_FALSE_LOCKOUT`, carries `next_steps: [appeal]`. |
+| Re-enrollment after a ban | `403 holder_revoked` / `403 nullifier_revoked` | The message is neutral (no longer "for cheating") and, with `NO_FALSE_LOCKOUT`, carries `next_steps: [appeal]`. A revoked person's email or phone never refuses someone else who shares it and already has their own identity: they renew as before. A first enrollment on that inbox is refused, and appeals. |
 | Vouch strikes (`voucher_suspended`) | A voucher whose candidate was revoked | Time-limited (180 days per strike). If the candidate was honest, reinstating the candidate takes the strike back and restores graph trust. The refusal text now says so. |
 | `candidate_revoked` (vouch ceremony) | A revoked key cannot be vouched for | Appeal, then reinstatement clears it. |
 | Identifier send limit (`identifier_rate_limited`) | 5 messages per address per hour | Temporary, with `Retry-After`. |
