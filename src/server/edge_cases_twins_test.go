@@ -433,3 +433,144 @@ func testTwinCapAcrossRestart(t *testing.T, store kv) {
 		}
 	}
 }
+
+// Ann and Bea are twins on one family inbox. Revoking either leaves the
+// other able to renew; the revoked one cannot come back through the inbox.
+func edgeSharedInboxRevoked(t *testing.T) {
+	const inbox = "family@example.com"
+	setup := func(t *testing.T) (env *lockoutEnv, face []byte, ann, bea enrollee, aCred, bCred types.PersonhoodCredential) {
+		env = newLockoutEnv(t, nil)
+		face = fuzzyextractorselfie.RandomTemplateForTesting()
+		vs := []member{env.voucher(t), env.voucher(t), env.voucher(t)}
+		ann, aCred = env.enrolled(t, inbox, face)
+		bea = env.person(t)
+		env.verifyEmail(t, bea, inbox)
+		env.declineIn(t, bea, face)
+		env.vouchAnchor(t, bea, vs...)
+		return env, face, ann, bea, aCred, env.mustIssue(t, bea)
+	}
+	revoke := func(t *testing.T, env *lockoutEnv, e enrollee) {
+		t.Helper()
+		if st, o := env.admin(t, http.MethodPost, "/v1/admin/revoke-holder", map[string]any{"holder_did": e.session.HolderDID, "reason": "test"}); st != 200 {
+			t.Fatalf("revoke: %d %v", st, o)
+		}
+	}
+	refused := func(t *testing.T, env *lockoutEnv, e enrollee, want string) {
+		t.Helper()
+		if st, out := env.issueRaw(t, e); st != 403 || apiErrCode(out) != want || !hasNextAction(out, "appeal") {
+			t.Fatalf("issue = %d %v, want 403 %s with an appeal step", st, out, want)
+		}
+	}
+
+	t.Run("first revoked", func(t *testing.T) {
+		env, face, ann, bea, _, bCred := setup(t)
+		revoke(t, env, ann)
+		b2 := env.again(t, bea)
+		env.verifyEmail(t, b2, inbox)
+		env.declineIn(t, b2, face)
+		if c := env.mustIssue(t, b2); nullifierOf(c) != nullifierOf(bCred) {
+			t.Fatal("bea's renewal changed her nullifier")
+		}
+		// Ann stays out: her key, her face, and a new key on the inbox,
+		// whether the credential would carry the inbox or a new face.
+		a2 := env.again(t, ann)
+		env.verifyEmail(t, a2, inbox)
+		refused(t, env, a2, "holder_revoked")
+		a3 := env.person(t)
+		env.verifyEmail(t, a3, inbox)
+		refused(t, env, a3, "nullifier_revoked")
+		a4 := env.person(t)
+		env.verifyEmail(t, a4, inbox)
+		if ok, reason := resultOf(env.selfie(t, a4, fuzzyextractorselfie.RandomTemplateForTesting())); !ok {
+			t.Fatalf("selfie: %s", reason)
+		}
+		refused(t, env, a4, "nullifier_revoked")
+	})
+
+	t.Run("second revoked, first on a new phone", func(t *testing.T) {
+		env, face, _, bea, aCred, _ := setup(t)
+		a2 := env.person(t)
+		env.verifyEmail(t, a2, inbox)
+		env.selfie(t, a2, face)
+		st, rec := env.startRecovery(t, a2)
+		if st != 200 {
+			t.Fatalf("recovery start: %d %v", st, rec)
+		}
+		env.clock.advance(73 * time.Hour)
+		revoke(t, env, bea)
+		// The new key has no issuance yet: only the identity index knows it.
+		a3 := env.again(t, a2)
+		env.verifyEmail(t, a3, inbox)
+		if st, o := do(t, http.MethodPost, env.base+"/v1/recovery/"+rec["recovery_id"].(string)+"/complete", map[string]any{"session_id": a3.session.SessionID}, nil); st != 200 {
+			t.Fatalf("recovery complete: %d %v", st, o)
+		}
+		if c := env.mustIssue(t, a3); nullifierOf(c) != nullifierOf(aCred) {
+			t.Fatal("ann's nullifier changed")
+		}
+		// And a plain renewal on that key.
+		a4 := env.again(t, a2)
+		env.verifyEmail(t, a4, inbox)
+		if ok, reason := resultOf(env.selfie(t, a4, face)); !ok {
+			t.Fatalf("selfie: %s", reason)
+		}
+		if c := env.mustIssue(t, a4); nullifierOf(c) != nullifierOf(aCred) {
+			t.Fatal("ann's renewal changed her nullifier")
+		}
+	})
+
+	t.Run("a key that only touched the banned inbox", func(t *testing.T) {
+		// The key once held an email-only credential on the inbox: its
+		// holder-key nullifier was touched, never issued. Declining a match
+		// must not turn that into an established identity.
+		env, face, ann, _, _, _ := setup(t)
+		k := env.person(t)
+		env.verifyEmail(t, k, inbox)
+		env.mustIssue(t, k)
+		revoke(t, env, ann)
+		k2 := env.again(t, k)
+		env.verifyEmail(t, k2, inbox)
+		env.declineIn(t, k2, face)
+		refused(t, env, k2, "nullifier_revoked")
+	})
+}
+
+// Ann enrolls by email, later adds a selfie and a passport, then loses her
+// phone: the inbox she enrolled with is still a recovery factor.
+func edgePassportAddedEmailRecovery(t *testing.T) {
+	env := newLockoutEnv(t, nil)
+	env.withDocuments(t)
+	face := fuzzyextractorselfie.RandomTemplateForTesting()
+	ann := env.person(t)
+	env.verifyEmail(t, ann, "ann@example.com")
+	env.mustIssue(t, ann)
+	up := env.again(t, ann)
+	env.verifyEmail(t, up, "ann@example.com")
+	env.document(t, up, "passport-ann")
+	if ok, reason := resultOf(env.selfie(t, up, face)); !ok {
+		t.Fatalf("selfie: %s", reason)
+	}
+	cred := env.mustIssue(t, up)
+
+	other := env.person(t)
+	env.verifyEmail(t, other, "someone-else@example.com")
+	env.selfie(t, other, face)
+	if st, o := env.startRecovery(t, other); st != 403 || apiErrCode(o) != "recovery_factor_missing" {
+		t.Fatalf("face + an unrelated inbox: %d %v", st, o)
+	}
+
+	n := env.person(t)
+	env.verifyEmail(t, n, "ann@example.com")
+	env.selfie(t, n, face)
+	st, rec := env.startRecovery(t, n)
+	if st != 200 || rec["factors"].([]any)[0] != FactorIdentifier {
+		t.Fatalf("face + the original inbox: %d %v", st, rec)
+	}
+	env.clock.advance(73 * time.Hour)
+	n2 := env.again(t, n)
+	if st, o := do(t, http.MethodPost, env.base+"/v1/recovery/"+rec["recovery_id"].(string)+"/complete", map[string]any{"session_id": n2.session.SessionID}, nil); st != 200 {
+		t.Fatalf("complete: %d %v", st, o)
+	}
+	if c := env.mustIssue(t, n2); nullifierOf(c) != nullifierOf(cred) {
+		t.Fatal("recovery changed the nullifier")
+	}
+}

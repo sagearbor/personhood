@@ -435,9 +435,14 @@ func (s *Server) revokeHolder(ctx context.Context, holder types.DID, rec BanReco
 
 // sessionNullifierCommitments lists the commitment of every nullifier seed
 // view touched: nb (the credential's binding), the holder-key binding, and,
-// when a biometric binding won (bioWon), the email/phone seed it overrode.
-func (s *Server) sessionNullifierCommitments(ctx context.Context, view SessionView, nb *types.NullifierBinding, bioWon bool) ([]string, error) {
-	var out []string
+// when a biometric or holder-key binding won over the identifiers
+// (overrode), the identifier seed it overrode. The credential's own binding
+// is always first.
+//
+// inbox is that overridden seed's commitment when it came from an email or
+// phone, "" otherwise. A family shares an inbox, so checkHolderBans weighs
+// it less than a face, a document or a key.
+func (s *Server) sessionNullifierCommitments(ctx context.Context, view SessionView, nb *types.NullifierBinding, overrode bool) (out []string, inbox string, err error) {
 	add := func(b *types.NullifierBinding) {
 		if b == nil {
 			return
@@ -451,20 +456,53 @@ func (s *Server) sessionNullifierCommitments(ctx context.Context, view SessionVi
 	}
 	add(nb)
 	add(NullifierBindingForHolder(view.HolderPublicKey))
-	if bioWon && s.identifierKeys != nil && len(view.IdentifierKeys) > 0 {
+	if overrode && s.identifierKeys != nil && len(view.IdentifierKeys) > 0 {
 		seed, err := resolveIdentifierSeed(ctx, s.identifiers, view.IdentifierKeys)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		add(NullifierBindingForIdentifierSeed(seed))
+		b := NullifierBindingForIdentifierSeed(seed)
+		add(b)
+		if view.IdentifierKeys[identifierKindDocument] == "" {
+			inbox = b.Commitment
+		}
 	}
-	return out, nil
+	return out, inbox, nil
+}
+
+// identityEstablished reports whether a credential was issued before on
+// binding, the nullifier commitment this session's credential will carry.
+func (s *Server) identityEstablished(ctx context.Context, view SessionView, binding string) (bool, error) {
+	recs, err := s.holders.Issuances(ctx, view.HolderDID)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range recs {
+		// The first commitment is the credential's own; the others were
+		// only touched by the session.
+		if len(r.NullifierCommitments) > 0 && r.NullifierCommitments[0] == binding {
+			return true, nil
+		}
+	}
+	// An identity that moved to a new key (recovery) is in the identity
+	// index. The index also lists holder keys that were only touched, so a
+	// holder-key binding counts through the ledger alone.
+	if hb := NullifierBindingForHolder(view.HolderPublicKey); s.lockout == nil || (hb != nil && hb.Commitment == binding) {
+		return false, nil
+	}
+	_, known, err := s.lockout.holderOf(ctx, identityKeyNullifier(binding))
+	return known, err
 }
 
 // checkHolderBans refuses issuance to a revoked holder or onto a banned
-// nullifier seed.
-func (s *Server) checkHolderBans(ctx context.Context, holder types.DID, commitments []string) (*apiError, error) {
-	banned, err := s.holders.Banned(ctx, BanKindHolder, string(holder))
+// nullifier seed. commitments and inbox are sessionNullifierCommitments'.
+//
+// A banned inbox (an email or phone the credential does not carry) does not
+// refuse an identity that was issued before and is not banned itself: two
+// people share the inbox, and the other one was revoked. It does refuse a
+// first enrollment, which is how a revoked person comes back on a new key.
+func (s *Server) checkHolderBans(ctx context.Context, view SessionView, commitments []string, inbox string) (*apiError, error) {
+	banned, err := s.holders.Banned(ctx, BanKindHolder, string(view.HolderDID))
 	if err != nil {
 		return nil, err
 	}
@@ -475,6 +513,15 @@ func (s *Server) checkHolderBans(ctx context.Context, holder types.DID, commitme
 		banned, err = s.holders.Banned(ctx, BanKindNullifier, c)
 		if err != nil {
 			return nil, err
+		}
+		if banned && c == inbox && c != commitments[0] {
+			established, err := s.identityEstablished(ctx, view, commitments[0])
+			if err != nil {
+				return nil, err
+			}
+			if established {
+				continue
+			}
 		}
 		if banned {
 			return &apiError{"nullifier_revoked", "the identity behind this enrollment was revoked and cannot enrol again. " + appealHint}, nil
