@@ -137,7 +137,8 @@ better for anything long-lived.
   (the `tls` profile; `--local` leaves it out). The issuer listens on
   loopback only; Caddy is the only thing exposed.
 - With `REDIS_URL` set (the compose file does it), sessions, sign-in links,
-  status-list slots, revocations and the one-inbox-one-voter seeds all live in
+  status-list slots, revocations, the one-inbox-one-voter seeds and (with
+  in-person vouching on) vouches, voucher quotas and strikes all live in
   Redis. Google Cloud deployments use Firestore for the same data.
 - `up.sh` owns four lines of `issuer.env` (`SERVER_PUBLIC_URL`,
   `TRUSTED_PROXY_HOPS`, `DEV_EXPOSE_CHALLENGE_SECRETS` and, once, the three

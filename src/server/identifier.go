@@ -356,6 +356,8 @@ func identifierFromUserInput(kind string) bool {
 // If any of them already has a seed, that seed is reused (phone before
 // email), and it is also bound to the identifiers that had none, so proving
 // a new email alongside a known phone links the email to the same person.
+// A document decides alone: a known document's seed is reused, a new
+// document gets a fresh seed whatever else the session verified.
 // Otherwise a fresh random seed is created and bound to all of them. An
 // identifier already bound to a different seed keeps its own binding; the
 // credential uses the first one.
@@ -387,6 +389,15 @@ func resolveIdentifierSeed(ctx context.Context, store IdentifierStore, keys map[
 		}
 		if found {
 			seed = existing
+			break
+		}
+		if kind == identifierKindDocument {
+			// A document is one person; an inbox or a phone line can be a
+			// family's. A document seen for the first time starts its own
+			// seed and never adopts the seed of an email or phone verified
+			// beside it, or two siblings (twins included) who each scan
+			// their own passport and share an inbox would become one
+			// identity.
 			break
 		}
 	}

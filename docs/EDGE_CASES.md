@@ -15,14 +15,20 @@ checks that nothing changes with it off.
 
 | Row | Expected outcome | Test |
 |---|---|---|
-| Identical twins | Second twin is routed, declines the match, gets their own credential with K+2 in-person vouchers; the first twin is untouched; the second cannot recover the first's identity | `identical_twin`, `twin_cap` |
+| Identical twins | Second twin is routed, declines the match, gets their own credential with K+2 in-person vouchers or their own document; the first twin is untouched; the second cannot recover the first's identity, from the declined session, from her enrolled key, or from a fresh key on a face alone | `identical_twin`, `twin_independent` |
+| Identical twins: each one's life | One twin enrolling, recovering onto a new phone, or being revoked leaves the other's credential valid and re-issuable with the same nullifier | `twin_independent` |
+| Identical twins sharing a family inbox | Each sibling gets their own nullifier: after a declined match the nullifier is the person's document or holder key, never the inbox's seed; a voucher shared with the first twin counts | `twin_shared_inbox` |
+| Identical twins, each with a passport, sharing an inbox (no selfie) | Two identities: a new document never adopts an email's or phone's seed; the same passport again is the same identity | `twin_own_documents_shared_inbox`, `TestResolveIdentifierSeed_DocumentDecidesAlone` |
+| One person posing as their own twin | "Not me" plus the document that was issued with the matched face: `409 face_match_same_evidence`, with recover and manual review as next steps; nothing is bound by the refused attempt | `twin_same_document`, `twin_same_recovery_document` |
+| One person posing as their own twin, first identity has no document | Gets through with their own passport or K+2 vouchers: indistinguishable from a twin. Bounded by the per-face cap | `twin_cap`; otherwise **not yet** (doc 08, section 1) |
+| Per-face cap on declined matches | At most `FACE_MATCH_MAX_OTHERS` holders, also under concurrent requests and after a restart on the same Firestore / Redis | `twin_cap`, `twin_cap_restart`, `TestIntegration_RedisTwinCapAcrossRestart` (real Redis) |
 | Strangers who look alike | Routed, never refused on a face alone; a face match cannot move the enrolled person's identity; manual review gives the look-alike their own credential | `lookalike_cannot_take_over`, `lookalike_manual_review` |
 | Same person, changed look | A second identity at the selfie's false-non-match rate | **manual** (Pixel 10 re-enroll test in docs/selfie-anchor.md); other anchors bound it |
 | Lost, stolen or broken phone | Face + one more factor starts a recovery; 72 h cancel window; same nullifier on the new key; old credential revoked, old key barred | `lost_phone_recovery`, `stolen_phone_old_key_cancels`, `recovery_by_vouchers`, `recovery_rate_limits`, `TestNoFalseLockout_DocumentFactor`, `TestNoFalseLockout_RecoveryReview` |
 | (Lost credential, kept key) | Same key + same face is re-issued at once | `reenroll_same_key` |
 | No ID documents | In-person vouch path | `TestIntegration_InPersonVouchAnchorAndEquivocation` (inperson_test.go). Bootstrapping a new village with no vouchers: **not yet** (manual review is the stopgap) |
 | Shared family phone | 5 people, 1 phone, 1 inbox: 5 credentials, 5 nullifiers; the per-IP limiter only delays | `shared_family_phone`. `ANDROID_KEY_ATTESTATION_MAX_PER_DEVICE` must not be set below a household (doc 08, section 3) |
-| Blind or low vision | Manual review leads to an `operator-review` anchor | `no_selfie_possible`. Spoken prompts: **not yet** |
+| Blind or low vision | Manual review leads to an `operator-review` anchor; siblings who share an inbox still get one identity each | `no_selfie_possible`, `no_selfie_shared_inbox`. Spoken prompts: **not yet** |
 | Can't blink or turn head | Same | `no_selfie_possible` |
 | Religious face covering | Same; an in-person vouch still needs a selfie today | `no_selfie_possible` |
 | No camera / feature phone | Same (needs someone else's phone for the web app) | `no_selfie_possible`; feature phones: **not yet** |
@@ -40,7 +46,7 @@ checks that nothing changes with it off.
 | Same email many times | One inbox, one nullifier | `same_email_twice` |
 | Many throwaway emails | Email-only gets through; official votes need an anchor | **OpenLine** (policy); `TestResolveIdentifierSeed` covers the seed |
 | Emulator or VM farm | Blocked by device attestation | `src/methods/app-attest-device` tests; real device: **manual** |
-| Farm of real phones | Each fake still needs a face or vouches | `twin_cap` bounds declined matches per face; otherwise **manual** |
+| Farm of real phones | Each fake still needs a face or vouches | `twin_cap`, `twin_cap_restart` bound declined matches per face; otherwise **manual** |
 | Deepfake or virtual camera | Not stopped in a browser | **not yet** (docs/selfie-anchor.md threat table) |
 | Rented or sold identity | Mostly undetectable | **not yet** |
 | Vouch ring of colluding friends | Strikes and suspension when caught | `TestInPerson_PenalizeCascade`; undoing a wrong strike: `wallet_double_sign_bug`, `TestInPerson_ReinstateUndoesPenalize` |

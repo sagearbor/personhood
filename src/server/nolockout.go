@@ -358,20 +358,28 @@ func (l *lockoutStore) faceMatchOthers(ctx context.Context, commitment string) (
 	return d.Holders, err
 }
 
-func (l *lockoutStore) addFaceMatchOther(ctx context.Context, commitment string, holder types.DID) error {
+// claimFaceMatchOther gives holder one of the max places on an enrolled
+// face, or reports that none is left. The check and the write are one step
+// under mu, so concurrent issuances cannot overshoot the cap. A holder that
+// already has a place keeps it. A place claimed for an issuance that then
+// fails stays with that holder, who can retry.
+func (l *lockoutStore) claimFaceMatchOther(ctx context.Context, commitment string, holder types.DID, max int) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var d othersDoc
 	if _, err := l.getJSON(ctx, nsFaceMatchOthers, sha256Hex(commitment), &d); err != nil {
-		return err
+		return false, err
 	}
 	for _, h := range d.Holders {
 		if h == holder {
-			return nil
+			return true, nil
 		}
 	}
+	if len(d.Holders) >= max {
+		return false, nil
+	}
 	d.Holders = append(d.Holders, holder)
-	return l.setJSON(ctx, nsFaceMatchOthers, sha256Hex(commitment), d)
+	return true, l.setJSON(ctx, nsFaceMatchOthers, sha256Hex(commitment), d)
 }
 
 // ----------------------------------------------------------------------------
@@ -500,6 +508,63 @@ func (s *Server) faceMatchDeclined(ctx context.Context, sessionID string) (faceM
 	return fm, true, nil
 }
 
+// declinedMatchEvidence runs at issuance, before any nullifier seed is
+// resolved. For a session that declined a face match it reports
+// declined=true and, when the session also carries evidence that belongs to
+// the matched identity, the refusal.
+//
+// "Not me" has to be shown with evidence of one's own. A document is one
+// person: if the session presents the document that was issued together
+// with the matched face (its identifier seed, or a RecoveryDocumentMethods
+// attestation), the person IS the matched identity, and issuing would give
+// one human a second identity. A real twin holds a different document. The
+// way on is a recovery (from a new session) or a manual review.
+//
+// An email or phone is not treated that way: a family shares an inbox, so
+// it neither refuses nor names the person (see handleIssueCredential: after
+// a declined match the nullifier comes from a document or the holder key).
+func (s *Server) declinedMatchEvidence(ctx context.Context, view SessionView) (bool, *limitError, error) {
+	fm, declined, err := s.faceMatchDeclined(ctx, view.ID)
+	if err != nil || !declined {
+		return false, nil, err
+	}
+	links, err := s.lockout.identityLinks(ctx, NullifierBindingForBiometricCommitment(fm.Commitment).Commitment)
+	if err != nil {
+		return true, nil, err
+	}
+	same := false
+	if key := view.IdentifierKeys[identifierKindDocument]; key != "" && s.identifiers != nil {
+		seed, found, err := s.identifiers.Lookup(ctx, key)
+		if err != nil {
+			return true, nil, err
+		}
+		same = found && links[identityKeyNullifier(NullifierBindingForIdentifierSeed(seed).Commitment)]
+	}
+	for _, vm := range view.VerifiedMethods {
+		if contains(s.cfg.Lockout.RecoveryDocumentMethods, vm.MethodID) && vm.AttestationDigest != "" &&
+			links[identityKeyAttestation(vm.MethodID, vm.AttestationDigest)] {
+			same = true
+		}
+	}
+	if !same {
+		return true, nil, nil
+	}
+	next := []nextStep{{
+		Action:      "recover",
+		Endpoint:    "/v1/recovery/start",
+		Description: "If the enrolled person is you: start a new enrollment on this phone, take the selfie, and choose to recover your identity instead of \"not me\".",
+	}}
+	if s.reviewsEnabled() {
+		next = append(next, nextStep{Action: "manual_review", Endpoint: "/v1/reviews", Description: "Ask a person at the issuer to review your case."})
+	}
+	return true, &limitError{
+		status:  http.StatusConflict,
+		code:    "face_match_same_evidence",
+		message: "this enrollment said the matched face is someone else, but its document belongs to that person; a different person has a different document",
+		next:    next,
+	}, nil
+}
+
 // checkDeclinedVouches asks a declined-match session for K + extra
 // in-person vouchers. It returns a replacement failure reason, or "".
 func (s *Server) checkDeclinedVouches(ctx context.Context, sess SessionView) (string, error) {
@@ -521,7 +586,8 @@ func (s *Server) checkDeclinedVouches(ctx context.Context, sess SessionView) (st
 }
 
 // lockoutIssuanceCheck runs before issuance: a holder with a recovery in
-// progress gets nothing else, and a declined match is capped per face.
+// progress gets nothing else, and a declined match is capped per face (the
+// holder's place on the face is claimed here, atomically).
 func (s *Server) lockoutIssuanceCheck(ctx context.Context, view SessionView) (int, string, string, []nextStep, error) {
 	if active, err := s.activeRecoveryFor(ctx, view.HolderDID); err != nil {
 		return 0, "", "", nil, err
@@ -532,16 +598,11 @@ func (s *Server) lockoutIssuanceCheck(ctx context.Context, view SessionView) (in
 	if err != nil || !declined || hasVerified(view, OperatorReviewMethodID) {
 		return 0, "", "", nil, err
 	}
-	others, err := s.lockout.faceMatchOthers(ctx, fm.Commitment)
+	ok, err := s.lockout.claimFaceMatchOther(ctx, fm.Commitment, view.HolderDID, s.cfg.Lockout.FaceMatchMaxOthers)
 	if err != nil {
 		return 0, "", "", nil, err
 	}
-	for _, h := range others {
-		if h == view.HolderDID {
-			return 0, "", "", nil, nil
-		}
-	}
-	if len(others) >= s.cfg.Lockout.FaceMatchMaxOthers {
+	if !ok {
 		var next []nextStep
 		if s.reviewsEnabled() {
 			next = append(next, nextStep{Action: "manual_review", Endpoint: "/v1/reviews", Description: "Several people already enrolled with a face like this one. A person at the issuer can review your case."})
@@ -552,9 +613,9 @@ func (s *Server) lockoutIssuanceCheck(ctx context.Context, view SessionView) (in
 }
 
 // lockoutRecordIssuance runs after a credential is issued: it points every
-// nullifier commitment the session used at this holder, links a face
-// identity to the email/phone seeds and documents issued with it, and
-// counts a declined match.
+// nullifier commitment the session used at this holder, and links a face
+// identity to the email/phone seeds and documents issued with it. (A
+// declined match was already counted by lockoutIssuanceCheck.)
 func (s *Server) lockoutRecordIssuance(ctx context.Context, view SessionView, commitments []string) error {
 	now := s.nowFunc()
 	for _, c := range commitments {
@@ -582,11 +643,6 @@ func (s *Server) lockoutRecordIssuance(ctx context.Context, view SessionView, co
 		if err := s.lockout.addIdentityLinks(ctx, bioNB, links); err != nil {
 			return err
 		}
-	}
-	if fm, declined, err := s.faceMatchDeclined(ctx, view.ID); err != nil {
-		return err
-	} else if declined {
-		return s.lockout.addFaceMatchOther(ctx, fm.Commitment, view.HolderDID)
 	}
 	return nil
 }

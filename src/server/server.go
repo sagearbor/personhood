@@ -154,6 +154,11 @@ type Dependencies struct {
 	// InPersonVouch turns on in-person vouching (inperson.go); nil = off.
 	InPersonVouch *InPersonVouchOptions
 
+	// InPersonStore holds the in-person vouches and voucher standing
+	// (vouch_store.go). BuildDependencies picks Firestore, Redis or memory
+	// from the environment; nil means in memory.
+	InPersonStore socialvouching.InPersonStore
+
 	// DocumentAnchor connects the document methods (documentanchor.go) to
 	// the server's identifier store; nil = off.
 	DocumentAnchor *documentAnchorDeps
@@ -264,7 +269,7 @@ func NewServer(cfg Config, deps Dependencies) (*Server, error) {
 		credentialLifetime: 365 * 24 * time.Hour,
 	}
 	if deps.InPersonVouch != nil {
-		if err := s.wireInPersonVouch(deps.InPersonVouch, deps.VouchGraph); err != nil {
+		if err := s.wireInPersonVouch(deps.InPersonVouch, deps.VouchGraph, deps.InPersonStore); err != nil {
 			return nil, err
 		}
 	}
@@ -721,7 +726,10 @@ func BuildDependencies(magicLinkBaseURL, returnURL string) (Dependencies, error)
 				seeds[id] = 1.0
 			}
 		}
-		graph := socialvouching.NewInMemoryGraphStore(seeds)
+		graph, inPersonStore, err := vouchStoresFromEnv(seeds)
+		if err != nil {
+			return Dependencies{}, err
+		}
 		var auth socialvouching.VoucherAuthenticator = socialvouching.RejectAllAuthenticator{}
 		devRoute := socialOn && secret != ""
 		if devRoute {
@@ -741,6 +749,7 @@ func BuildDependencies(magicLinkBaseURL, returnURL string) (Dependencies, error)
 		}
 		deps.VouchGraph = graph
 		deps.InPersonVouch = inPerson
+		deps.InPersonStore = inPersonStore
 	}
 	deps.DocumentAnchor = docDeps
 

@@ -32,7 +32,19 @@ Owner principle: a signal may route or add friction, never shut out an honest pe
 | **Web** | `app/web/components/FaceMatchPanel.tsx`, `app/recovery/page.tsx`, `lib/lockout.ts` | Selfie step shows the three choices, remembers a pending recovery per key and offers Finish; `/recovery` lets the old phone see and cancel a recovery. |
 | **Edge-case harness** | `src/server/edge_cases_test.go` | 16 rows (twins, look-alikes, lost/stolen phone, family phone, old phone, wallet double-sign, vouch over video, no selfie, ...). |
 
-Not done: OpenLine wallet polling `/v1/recovery/pending`; web UI for a `no_selfie` review (API only); proof of life; the vouch store is still in memory.
+Not done: OpenLine wallet polling `/v1/recovery/pending`; web UI for a `no_selfie` review (API only); proof of life.
+
+### Twin audit and durable vouch store (2026-12-20)
+
+| Change | Path | What works |
+|---|---|---|
+| **"Not me" needs evidence of one's own** | `src/server/nolockout.go` (`declinedMatchEvidence`), `handlers.go` | A session that declined a face match and presents the document issued with the matched face gets `409 face_match_same_evidence` (recover / manual review), before any seed is bound. A real twin's own document is issued. |
+| **Siblings never share a nullifier** | `handlers.go`, `identifier.go` (`resolveIdentifierSeed`) | After a declined match, and for an `operator-review` credential, the nullifier is the person's document or holder key, never an email/phone seed (a family shares an inbox). A new document always starts its own seed instead of adopting the seed of an email or phone verified beside it. |
+| **Per-face cap is atomic and durable** | `nolockout.go` (`claimFaceMatchOther`) | The holder's place is claimed in one step at issuance; tested with 8 concurrent holders and across a restart on the memory kv and real Redis. |
+| **Durable vouch store** | `src/server/vouch_store.go`, `server.go`, `inperson.go` | With `FIRESTORE_PROJECT_ID` or `REDIS_URL`, in-person vouches, voucher quotas, strikes, suspensions and the trust graph live on the same kv as the holder ledger and survive a restart; memory stays the default. Offers stay in memory (minutes-lived, hold IPs). Tested on the memory kv and real Redis (CI's Redis service); the Firestore path shares the code but has no emulator test here. |
+| **Tests** | `src/server/edge_cases_twins_test.go`, `vouch_store_test.go` | `TestEdgeCases/twin_*` (6 rows), `no_selfie_shared_inbox`, `TestResolveIdentifierSeed_DocumentDecidesAlone`, `TestVouchStores_Memory`, `TestIntegration_Redis{VouchStores,InPersonVouch_SurvivesRestart,TwinCapAcrossRestart}`. |
+
+Open (owner decisions): a person whose first identity has no document on file can still decline and enroll again with their own passport or K+2 vouchers, up to `FACE_MATCH_MAX_OTHERS` times (indistinguishable from a twin); vouchers shared with the matched identity count toward K+2; a person who upgrades an email-only identity with a document now gets a new nullifier for the document credential.
 
 ## Selfie anchor for phones (2026-11-03, behind `SELFIE_ANCHOR=1`, default off)
 

@@ -35,6 +35,12 @@ func TestEdgeCases(t *testing.T) {
 	cases := []edgeCase{
 		{"identical_twin", "Identical twins", "second twin is routed (not refused), declines the match, gets their own credential via in-person vouching with K+2 vouchers; the first twin is untouched and the second cannot recover the first's identity", edgeIdenticalTwin},
 		{"twin_cap", "Identical twins (abuse bound)", "only FaceMatchMaxOthers holders per face get through a declined match; the next is pointed at manual review", edgeTwinCap},
+		{"twin_same_document", "Identical twins (one person posing as a twin)", "\"not me\" plus the matched identity's own document is refused (409 face_match_same_evidence, with recover and manual review as next steps) and binds nothing; a real twin's different document is issued, with her own nullifier, stable across her keys", edgeTwinSameDocument},
+		{"twin_same_recovery_document", "Identical twins (one person posing as a twin)", "the same holds for a RECOVERY_DOCUMENT_METHODS attestation issued with the matched face", edgeTwinSameRecoveryDocument},
+		{"twin_shared_inbox", "Identical twins sharing a family inbox", "three siblings, one face, one inbox, one shared voucher: three different nullifiers, none of them the inbox's", edgeTwinSharedInbox},
+		{"twin_own_documents_shared_inbox", "Identical twins, each with a passport, sharing an inbox", "a new document never adopts the inbox's seed: two nullifiers; the same passport again is the same identity", edgeTwinOwnDocumentsSharedInbox},
+		{"twin_independent", "Identical twins (each one's life)", "the second twin cannot recover the first's identity from her enrolled key or a fresh one; one twin's recovery or revocation leaves the other's credential valid and re-issuable", edgeTwinIndependent},
+		{"twin_cap_restart", "Identical twins (abuse bound, durable)", "the per-face cap is kept in the lockout store: 8 concurrent holders get exactly 2 places, and a restarted issuer on the same store still refuses the next", edgeTwinCapRestart},
 		{"lookalike_cannot_take_over", "Strangers who look alike / look-alike tries to take over", "a face match alone cannot start a recovery: 403 recovery_factor_missing with next steps; the enrolled person keeps their credential", edgeLookalikeNoTakeover},
 		{"lookalike_manual_review", "Strangers who look alike", "manual review approves; the look-alike gets an operator-review anchored credential with their own nullifier", edgeLookalikeReview},
 		{"lost_phone_recovery", "Lost, stolen or broken phone", "face + original email starts a recovery; it cannot finish before the 72 h window; after it, the new key gets the SAME nullifier and the old key's credential is revoked and the key barred", edgeLostPhone},
@@ -47,6 +53,7 @@ func TestEdgeCases(t *testing.T) {
 		{"wallet_double_sign_bug", "Wallet bug signs one payment twice", "equivocation bans and strikes the voucher; the refusal names the appeal path; a signed appeal approved by the operator reinstates the person, restores the voucher, and the same proof cannot ban again", edgeWalletDoubleSign},
 		{"vouch_over_video", "Vouch over a video call", "a vouch from two different networks is accepted and recorded with same_network=false (relayable, as documented)", edgeVouchOverVideo},
 		{"no_selfie_possible", "Blind / palsy / face covering / no camera", "without a selfie, manual review leads to an operator-review anchored credential", edgeNoSelfie},
+		{"no_selfie_shared_inbox", "Blind / face covering, siblings sharing an inbox", "two operator-reviewed people with one family inbox get two nullifiers (the approval is for the holder key, not the inbox)", edgeNoSelfieSharedInbox},
 		{"same_email_twice", "Same email many times", "one inbox is one person: the second enrollment gets the same nullifier", edgeSameEmail},
 		{"flag_off_unchanged", "(compatibility)", "with NO_FALSE_LOCKOUT off a duplicate face is refused exactly as before and the new routes are absent", edgeFlagOff},
 	}
@@ -92,6 +99,13 @@ type lockoutEnv struct {
 // seeds, an admin token, and NO_FALSE_LOCKOUT with a 72 h window.
 func newLockoutEnv(t *testing.T, mutate func(*Config)) *lockoutEnv {
 	t.Helper()
+	return newLockoutEnvDeps(t, mutate, nil)
+}
+
+// newLockoutEnvDeps is newLockoutEnv with a last word on the dependencies
+// (for example durable vouch stores).
+func newLockoutEnvDeps(t *testing.T, mutate func(*Config), mutateDeps func(*Dependencies)) *lockoutEnv {
+	t.Helper()
 	env := &lockoutEnv{clock: &fakeClock{}}
 	relay := &SelfieMatchRelay{}
 	base, srv, email, _, cleanup := newTestServerWithDeps(t, func(c *Config) {
@@ -117,6 +131,9 @@ func newLockoutEnv(t *testing.T, mutate func(*Config)) *lockoutEnv {
 		}
 		d.VouchGraph = graph
 		d.InPersonVouch = &InPersonVouchOptions{Anchor: true, DedupeMethods: DefaultDedupeMethods, Required: 1, MaxPerPeriod: 2}
+		if mutateDeps != nil {
+			mutateDeps(d)
+		}
 	})
 	t.Cleanup(cleanup)
 	srv.SetNowFunc(env.clock.now)
