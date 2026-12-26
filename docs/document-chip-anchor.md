@@ -82,6 +82,11 @@ passport photos yet.
 
 ## Dual citizens, renewals, and the no-false-lockout rule
 
+With `NO_FALSE_LOCKOUT=1` a document gives a new identity only after the
+selfie check, and a face match is settled before issuance
+([09-one-identity.md](09-one-identity.md)). What follows is the behaviour
+without it.
+
 A person with two passports, or a renewed or replaced passport (which has a
 new number), gets a second document identifier. If the phone sends a face
 template, the issuer checks it against a document-only face index. When the
