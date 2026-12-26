@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -164,7 +165,7 @@ func testInPersonStore(t *testing.T, st socialvouching.InPersonStore, reopen fun
 	var mu sync.Mutex
 	ok := 0
 	for i := 0; i < 16; i++ {
-		cand := did("racecand")
+		cand := did(fmt.Sprintf("racecand%d-", i)) // the clock in did can repeat in a tight loop
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

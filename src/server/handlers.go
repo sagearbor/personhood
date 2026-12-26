@@ -183,6 +183,9 @@ type issueCredentialRequest struct {
 
 type issueCredentialResponse struct {
 	Credential types.PersonhoodCredential `json:"credential"`
+	// IdentityNote is set (NO_FALSE_LOCKOUT) when the wallet already held
+	// an identity and the credential stays on it.
+	IdentityNote string `json:"identity_note,omitempty"`
 }
 
 // ----------------------------------------------------------------------------
@@ -476,6 +479,12 @@ func (s *Server) handleCompleteMethod(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if result.Success {
+		if s.lockout != nil && isSelfieMethod(methodID) {
+			if err := s.recordFaceClaim(ctx, sess, result.AttestationDigest); err != nil {
+				writeError(w, http.StatusInternalServerError, "store_failed", err.Error())
+				return
+			}
+		}
 		if recErr := s.recordVerified(sess.ID, methodID, result, method.Metadata()); recErr != nil {
 			writeError(w, http.StatusInternalServerError, "record_failed", recErr.Error())
 			return
@@ -613,8 +622,20 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	// Its binding comes from its own document, or else stays the holder
 	// key's (nolockout.go, declinedMatchEvidence).
 	holderOnly := false
+	walletIdentity := ""
 	if s.lockout != nil {
 		declined, refusal, err := s.declinedMatchEvidence(r.Context(), view)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "issuance_check_failed", err.Error())
+			return
+		}
+		if refusal != nil {
+			refusal.write(w)
+			return
+		}
+		// No anchor makes a new identity before the shared face check, and
+		// a wallet keeps the identity it has (oneidentity.go).
+		walletIdentity, refusal, err = s.checkOneIdentity(r.Context(), view, req.HolderProofB64 != "")
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "issuance_check_failed", err.Error())
 			return
@@ -650,6 +671,17 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	if bio != "" {
 		nullifierBinding = NullifierBindingForBiometricCommitment(bio)
 	}
+	var plan identityPlan
+	overrode := bio != "" || holderOnly
+	if s.lockout != nil {
+		own := nullifierBinding
+		if plan, err = s.planIdentity(r.Context(), view, own, walletIdentity); err != nil {
+			writeError(w, http.StatusInternalServerError, "issuance_check_failed", err.Error())
+			return
+		}
+		nullifierBinding = plan.binding
+		overrode = overrode || (own != nil && own.Commitment != nullifierBinding.Commitment)
+	}
 	// With holder revocation on, every nullifier seed this session touched
 	// is checked against the ban list and recorded, not only the one the
 	// credential carries, so a revoked person can't come back through
@@ -657,10 +689,15 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 	var seedCommitments []string
 	var inboxCommitment string
 	if s.holders != nil {
-		seedCommitments, inboxCommitment, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, bio != "" || holderOnly)
+		seedCommitments, inboxCommitment, err = s.sessionNullifierCommitments(r.Context(), view, nullifierBinding, overrode)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "identifier_seed_failed", err.Error())
 			return
+		}
+		for _, e := range plan.evidence {
+			if !contains(seedCommitments, e) {
+				seedCommitments = append(seedCommitments, e)
+			}
 		}
 		apiErr, err := s.checkHolderBans(r.Context(), view, seedCommitments, inboxCommitment)
 		if err != nil {
@@ -680,6 +717,13 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 		}
 		if status != 0 {
 			writeErrorNext(w, status, code, msg, next, nil)
+			return
+		}
+		if err := s.commitIdentity(r.Context(), view, plan); errors.Is(err, errIdentityRace) {
+			writeError(w, http.StatusConflict, "identity_race", err.Error()+"; ask for the credential again")
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, "issuance_record_failed", err.Error())
 			return
 		}
 	}
@@ -719,6 +763,10 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "issuance_record_failed", err.Error())
 			return
 		}
+		if err := s.retireOtherIdentities(r.Context(), view, plan); err != nil {
+			writeError(w, http.StatusInternalServerError, "issuance_record_failed", err.Error())
+			return
+		}
 	}
 	if err := s.sessions.MarkIssued(req.SessionID, cred.ID); err != nil {
 		// Already-issued races are reported as 409; everything else as 500.
@@ -729,7 +777,11 @@ func (s *Server) handleIssueCredential(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, "mark_issued_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, issueCredentialResponse{Credential: cred})
+	resp := issueCredentialResponse{Credential: cred}
+	if plan.walletHeld {
+		resp.IdentityNote = "This wallet already holds an identity, so this enrollment was added to it. Another person needs a wallet of their own."
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleStatusList(w http.ResponseWriter, r *http.Request) {

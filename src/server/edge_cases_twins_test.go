@@ -133,11 +133,15 @@ func edgeTwinSameDocument(t *testing.T) {
 	// Her twin, with her own passport.
 	bea := env.declined(t, face)
 	env.document(t, bea, "passport-bea")
+	if st, out := env.issueRaw(t, bea); st != 409 || apiErrCode(out) != "distinct_person_unproven" || !hasNextAction(out, "vouchers") || !hasNextAction(out, "manual_review") {
+		t.Fatalf("a second passport alone: %d %v", st, out)
+	}
+	env.vouchAnchor(t, bea, env.voucher(t), env.voucher(t), env.voucher(t))
 	bCred := env.mustIssue(t, bea)
 	if nullifierOf(bCred) == "" || nullifierOf(bCred) == nullifierOf(aCred) {
 		t.Fatalf("twin nullifier %q must exist and differ from %q", nullifierOf(bCred), nullifierOf(aCred))
 	}
-	if a := bCred.CredentialSubject.AnchorMethodID; a == nil || *a != documentchip.QRMethodID {
+	if a := bCred.CredentialSubject.AnchorMethodID; a == nil || (*a != documentchip.QRMethodID && *a != socialvouching.InPersonMethodID) {
 		t.Fatalf("twin anchor = %v", a)
 	}
 	// Bea's passport on a new phone of hers is still Bea.
@@ -220,22 +224,25 @@ func edgeTwinSharedInbox(t *testing.T) {
 	}
 }
 
-// Two siblings, each with their own passport, one family inbox, no selfie
-// method at all: two identities.
+// Two siblings, each with their own passport, one family inbox: two
+// identities.
 func edgeTwinOwnDocumentsSharedInbox(t *testing.T) {
 	env := newLockoutEnv(t, nil)
 	env.withDocuments(t)
-	enroll := func(doc string) types.PersonhoodCredential {
+	enroll := func(doc string, face []byte) types.PersonhoodCredential {
 		e := env.person(t)
 		env.verifyEmail(t, e, "family@example.com")
 		env.document(t, e, doc)
+		if face != nil {
+			env.selfie(t, e, face)
+		}
 		return env.mustIssue(t, e)
 	}
-	a, b := enroll("passport-ann"), enroll("passport-bea")
+	a, b := enroll("passport-ann", fuzzyextractorselfie.RandomTemplateForTesting()), enroll("passport-bea", fuzzyextractorselfie.RandomTemplateForTesting())
 	if nullifierOf(a) == "" || nullifierOf(a) == nullifierOf(b) {
 		t.Fatalf("two passports, one inbox: nullifiers %q and %q must differ", nullifierOf(a), nullifierOf(b))
 	}
-	if again := enroll("passport-ann"); nullifierOf(again) != nullifierOf(a) {
+	if again := enroll("passport-ann", nil); nullifierOf(again) != nullifierOf(a) {
 		t.Fatal("the same passport must stay the same identity")
 	}
 }

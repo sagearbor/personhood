@@ -34,6 +34,10 @@ Owner principle: a signal may route or add friction, never shut out an honest pe
 
 Not done: OpenLine wallet polling `/v1/recovery/pending`; web UI for a `no_selfie` review (API only); proof of life.
 
+### One person, one identity (2026-12-26)
+
+A passport joins the identity its wallet already has; no anchor gives a new identity before the shared face check; a match is paused until settled; an email credential ends when its wallet is anchored. `src/server/oneidentity.go`, [docs/09-one-identity.md](docs/09-one-identity.md). Not done: the OpenLine wallet's selfie step after a passport scan; proof that two twins are two live people.
+
 ### Twin audit and durable vouch store (2026-12-20)
 
 | Change | Path | What works |

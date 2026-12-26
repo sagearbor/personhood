@@ -334,7 +334,7 @@ func (l *lockoutStore) addIdentityLinks(ctx context.Context, bioNB string, keys 
 	if _, err := l.getJSON(ctx, nsIdentityLinks, sha256Hex(bioNB), &d); err != nil {
 		return err
 	}
-	have := map[string]bool{}
+	have := map[string]bool{identityKeyNullifier(bioNB): true}
 	for _, k := range d.Keys {
 		have[k] = true
 	}
@@ -400,11 +400,11 @@ func (s *Server) routeFaceMatch(ctx context.Context, sess SessionView, method ty
 	if err != nil || !found {
 		return types.MethodResult{}, nil, err
 	}
-	holder, known, err := s.lockout.holderOf(ctx, identityKeyNullifier(NullifierBindingForBiometricCommitment(fm.Commitment).Commitment))
+	own, err := s.ownFace(ctx, sess, fm.Commitment)
 	if err != nil {
 		return types.MethodResult{}, nil, err
 	}
-	if known && holder == sess.HolderDID && strings.HasPrefix(string(holder), "did:key:") {
+	if own {
 		res := types.MethodResult{Success: true, MethodID: method.ID, VerifiedAt: s.nowFunc(), AttestationDigest: fm.Commitment}
 		if err := s.sessions.RecordMethodResult(sess.ID, res, method); err != nil {
 			return types.MethodResult{}, nil, err
@@ -435,7 +435,7 @@ func (s *Server) faceMatchOptions() *faceMatchRouting {
 				Action:      "other_anchor",
 				Endpoint:    "/v1/face-match/decline",
 				Methods:     others,
-				Description: "Not you (a twin or a look-alike): continue with another anchor. Your selfie is not used, so you get your own identity, not theirs.",
+				Description: "Not you (a twin or a look-alike): continue with another anchor. Your selfie is not used, so you get your own identity, not theirs. A new document alone does not show that you are two people: add in-person vouchers or ask for a review.",
 			},
 		},
 	}
@@ -538,7 +538,18 @@ func (s *Server) declinedMatchEvidence(ctx context.Context, view SessionView) (b
 		if err != nil {
 			return true, nil, err
 		}
-		same = found && links[identityKeyNullifier(NullifierBindingForIdentifierSeed(seed).Commitment)]
+		if found {
+			nb := NullifierBindingForIdentifierSeed(seed).Commitment
+			doc, err := s.lockout.canonicalOf(ctx, nb)
+			if err != nil {
+				return true, nil, err
+			}
+			matched, err := s.lockout.canonicalOf(ctx, NullifierBindingForBiometricCommitment(fm.Commitment).Commitment)
+			if err != nil {
+				return true, nil, err
+			}
+			same = links[identityKeyNullifier(nb)] || doc == matched
+		}
 	}
 	for _, vm := range view.VerifiedMethods {
 		if contains(s.cfg.Lockout.RecoveryDocumentMethods, vm.MethodID) && vm.AttestationDigest != "" &&
@@ -623,15 +634,27 @@ func (s *Server) lockoutRecordIssuance(ctx context.Context, view SessionView, co
 			return err
 		}
 	}
-	if bio := selfieCommitment(view.VerifiedMethods); bio != "" {
-		bioNB := NullifierBindingForBiometricCommitment(bio).Commitment
+	// The identity itself collects the proofs too, not only the face of this
+	// session: a passport added later without a selfie is still a way back.
+	bio := selfieCommitment(view.VerifiedMethods)
+	anchored, _ := s.sessionAnchored(view)
+	if bio != "" || (anchored && len(commitments) > 0) {
+		var targets []string
+		if anchored && len(commitments) > 0 {
+			targets = append(targets, commitments[0])
+		}
+		if bio != "" {
+			if nb := NullifierBindingForBiometricCommitment(bio).Commitment; !contains(targets, nb) {
+				targets = append(targets, nb)
+			}
+		}
 		holderNB := ""
 		if b := NullifierBindingForHolder(view.HolderPublicKey); b != nil {
 			holderNB = b.Commitment
 		}
 		var links []string
 		for _, c := range commitments {
-			if c != bioNB && c != holderNB {
+			if !contains(targets, c) && c != holderNB {
 				links = append(links, identityKeyNullifier(c))
 			}
 		}
@@ -659,8 +682,10 @@ func (s *Server) lockoutRecordIssuance(ctx context.Context, view SessionView, co
 				links = append(links, identityKeyAttestation(vm.MethodID, vm.AttestationDigest))
 			}
 		}
-		if err := s.lockout.addIdentityLinks(ctx, bioNB, links); err != nil {
-			return err
+		for _, nb := range targets {
+			if err := s.lockout.addIdentityLinks(ctx, nb, links); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
