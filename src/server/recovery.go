@@ -254,6 +254,18 @@ func (s *Server) recoveryFactors(ctx context.Context, sess SessionView, bioNB st
 	if err != nil {
 		return nil, err
 	}
+	// Proofs added to the identity without this face count as well.
+	if c, err := s.lockout.canonicalOf(ctx, bioNB); err != nil {
+		return nil, err
+	} else if c != bioNB {
+		more, err := s.lockout.identityLinks(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		for k := range more {
+			links[k] = true
+		}
+	}
 	if s.identifiers != nil {
 		for _, key := range sess.IdentifierKeys {
 			seed, found, err := s.identifiers.Lookup(ctx, key)

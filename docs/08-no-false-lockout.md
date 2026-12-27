@@ -44,7 +44,7 @@ photo of you could learn your nullifier binding.
 |---|---|
 | **The same holder key** (a native wallet that kept its key but lost its credential) | No question asked: the selfie succeeds and the credential is re-issued on the same identity. |
 | **"This might be you"** | Recovery (section 2). |
-| **"Not me"**: `POST /v1/face-match/decline {session_id}` | The selfie is not used. The in-person-vouch anchor's selfie prerequisite counts as met, but it asks for `FACE_MATCH_EXTRA_VOUCHES` (default 2) more vouchers than usual. A document anchor (for example the document-chip method being built in parallel), or an approved manual review, also works. The credential's nullifier comes from the person's own document, or else their holder key; never from the matched face, and never from an email or phone (a family shares an inbox, so two siblings who both declined would otherwise become one identity). The evidence must be the person's own: a session that presents the document issued with the matched face gets `409 face_match_same_evidence` (recover or manual review), because a different person has a different document. After declining, the session cannot start a recovery of that identity. |
+| **"Not me"**: `POST /v1/face-match/decline {session_id}` | The selfie is not used. The in-person-vouch anchor's selfie prerequisite counts as met, but it asks for `FACE_MATCH_EXTRA_VOUCHES` (default 2) more vouchers than usual. An approved manual review also works. A document alone does not: the person may own it and be the matched person too ([09-one-identity.md](09-one-identity.md)). The credential's nullifier comes from the person's own document, or else their holder key; never from the matched face, and never from an email or phone (a family shares an inbox, so two siblings who both declined would otherwise become one identity). The evidence must be the person's own: a session that presents the document issued with the matched face gets `409 face_match_same_evidence` (recover or manual review), because a different person has a different document. After declining, the session cannot start a recovery of that identity. |
 | **Manual review**: `POST /v1/reviews {session_id, kind: "face_match"}` | An operator decides. Approval lets the holder key complete the `operator-review` anchor (section 4). |
 
 **Abuse bound.** At most `FACE_MATCH_MAX_OTHERS` (default 2) different
@@ -56,9 +56,9 @@ restart) and a holder's place is claimed atomically at issuance, so
 concurrent requests cannot overshoot it.
 
 **What the "not me" route cannot tell.** One person whose first identity
-has no document on file can decline and enroll again with their own
-passport, or with `K + 2` vouchers; to the issuer that looks exactly like a
-twin. The cap bounds it at `FACE_MATCH_MAX_OTHERS` extra identities per
+has no document on file can decline and enroll again with `K + 2`
+vouchers; to the issuer that looks exactly like a twin. (Their own passport
+alone no longer does it, see 09-one-identity.md.) The cap bounds it at `FACE_MATCH_MAX_OTHERS` extra identities per
 face. Vouchers who also vouched for the matched identity do count (the
 people who know one twin are the people who know the other); a voucher
 cannot see whether the person in front of them chose "recover" or "not me".
